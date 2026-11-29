@@ -6,8 +6,10 @@ import { isYouTube } from './site';
 import { pickNeighbors } from './captionContext';
 import type { CaptionNeighbors } from '../shared/types';
 
-// YouTube の固定ヘッダー（#masthead-container）の高さに合わせた Prime Video 用の下げ幅。
-const PRIME_TOP_OFFSET_PX = 56;
+// Prime Video 用の上下の空け幅。上はプレイヤー右上のアイコン（字幕・設定・全画面など）の下、
+// 下はシークバーと再生ボタン群の上から外して、プレイヤーの操作部品にパネルが被らないようにする。
+const PRIME_TOP_OFFSET_PX = 96;
+const PRIME_BOTTOM_OFFSET_PX = 140;
 
 export interface TranscriptEntry {
   /** 行を一意に識別する連番（翻訳の後追い更新に使う）。 */
@@ -152,34 +154,38 @@ function saveReopenPosition(pos: ReopenPosition): void {
 
 const STYLES = `
 .host {
-  position: fixed; top: var(--us-top-offset, 0px); right: 0; width: 320px;
-  height: calc(100% - var(--us-top-offset, 0px));
+  position: fixed; top: calc(var(--us-top-offset, 0px) + 12px); right: 12px; width: 320px;
+  height: calc(100% - var(--us-top-offset, 0px) - 24px);
   z-index: 2147483000; pointer-events: auto;
   font-family: -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif;
 }
 .panel {
   position: relative;
   display: flex; flex-direction: column; height: 100%;
-  background: rgba(20, 20, 20, 0.82); color: #f3f3f3;
-  backdrop-filter: blur(2px);
+  /* 画面端に貼り付けた板ではなく、角丸の浮きカードにする。YouTube は地を透かさない。 */
+  border-radius: 14px; overflow: hidden;
+  background: rgb(22, 24, 29); color: #f3f3f3;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
 }
 .header {
   flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between;
-  padding: 8px 12px; font-size: 13px; font-weight: 700; border-bottom: 1px solid #444;
+  padding: 10px 12px 10px 14px; font-size: 12px; font-weight: 700; letter-spacing: 0.02em;
+  color: rgba(255, 255, 255, 0.85); border-bottom: 1px solid rgba(255, 255, 255, 0.1);
 }
 .header .actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 .header .actions button {
   display: inline-flex; align-items: center; gap: 4px;
-  padding: 5px 8px; border: 1px solid #555; border-radius: 5px;
-  background: #292929; color: #eee; cursor: pointer;
+  padding: 5px 8px; border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08); color: #eee; cursor: pointer; text-shadow: none;
   font: inherit; font-size: 12px; font-weight: 500; line-height: 1.2;
 }
-.header .actions button:hover { background: #3a3a3a; color: #fff; }
+.header .actions button:hover { background: rgba(255, 255, 255, 0.18); color: #fff; }
 .header .actions button:focus-visible { outline: 2px solid #8ab4ff; outline-offset: 2px; }
 .list { flex: 1 1 auto; overflow-y: auto; padding: 6px 0; }
 .row {
   position: relative;
-  padding: 8px 12px 8px 16px; cursor: pointer; border-bottom: 1px solid rgba(255,255,255,0.06);
+  padding: 8px 12px 8px 16px; cursor: pointer; border-bottom: 1px solid rgba(255,255,255,0.05);
 }
 .row:hover { background: rgba(86, 156, 255, 0.18); }
 /* 再生中の行。濃い青の地＋太い左帯＋▶印＋枠線で、流し見でも一目で分かるようにする。 */
@@ -217,15 +223,34 @@ const STYLES = `
   box-shadow: inset 0 -2px 0 #ffe08a;
 }
 .reopen {
-  position: fixed; top: calc(var(--us-top-offset, 0px) + 8px); right: 8px; z-index: 2147483000;
-  width: 28px; height: 28px; padding: 0;
+  position: fixed; top: calc(var(--us-top-offset, 0px) + 12px); right: 12px; z-index: 2147483000;
+  width: 32px; height: 32px; padding: 0;
   display: flex; align-items: center; justify-content: center;
-  background: rgba(20,20,20,0.82); color: #fff; border: 1px solid #555;
-  border-radius: 6px; font-size: 14px; line-height: 1; cursor: grab;
+  background: rgb(22, 24, 29); color: #fff; border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 50%; font-size: 14px; line-height: 1; cursor: grab;
   pointer-events: auto; touch-action: none; user-select: none;
   font-family: -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif;
 }
 .reopen.dragging { cursor: grabbing; }
+/* --- Prime Video 専用の見た目 ---
+ * 形は YouTube と同じカード。Prime は映像の上に重なるので、普段は地を薄く透かし、
+ * カーソルを乗せて読むときだけ濃くする。上下はプレイヤーの操作部品を避ける。 */
+:host([data-site="prime"]) .host {
+  top: var(--us-top-offset, 0px); right: 16px; width: 300px;
+  height: calc(100% - var(--us-top-offset, 0px) - var(--us-bottom-offset, 0px));
+  min-height: 220px;
+}
+:host([data-site="prime"]) .panel {
+  background: rgba(15, 17, 22, 0.5);
+  backdrop-filter: blur(16px) saturate(1.2);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+  transition: background 0.2s;
+}
+:host([data-site="prime"]) .panel:hover { background: rgba(15, 17, 22, 0.86); }
+:host([data-site="prime"]) .reopen {
+  top: calc(var(--us-top-offset, 0px) + 8px); right: 16px;
+  background: rgba(15, 17, 22, 0.6); backdrop-filter: blur(12px);
+}
 .hover-popup {
   position: fixed; max-width: 320px; min-width: 200px;
   background: #1e1e1e; color: #f3f3f3; border: 1px solid #444; border-radius: 10px;
@@ -278,6 +303,8 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
   // 外側ホストにも最前面の z-index を置く。これが無いと再生本編で Prime Video の
   // プレイヤー（全面・高 z-index）に重なられ、履歴パネルが裏へ隠れてしまう。
   host.style.cssText = 'position:fixed;inset:0 0 0 auto;pointer-events:none;z-index:2147483000;';
+  // Prime Video だけ見た目を変える（:host([data-site="prime"]) のスタイルが効く）。YouTube は従来どおり。
+  if (!isYouTube()) host.dataset.site = 'prime';
   const shadow = host.attachShadow({ mode: 'open' });
 
   const style = document.createElement('style');
@@ -1056,17 +1083,20 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
   // YouTube は画面上部に固定ヘッダー（検索・通知ボタン等）があるため、
   // パネルと☰ボタンをその下から始めて、ヘッダーのボタンを塞がないようにする。
   // 全画面ではヘッダーが消えるので上端から使う。
-  // Prime Video はプレイヤー右上に字幕・設定・全画面などのアイコンが並び、
-  // 全画面でも出るため、常に YouTube のヘッダーと同じ高さだけ下げる。
+  // Prime Video はプレイヤー右上に字幕・設定・全画面などのアイコンが、下にシークバーが並び、
+  // 全画面でも出るため、常に上下を空けてその間に収める。
   const syncTopOffset = (): void => {
     let offset = PRIME_TOP_OFFSET_PX;
+    let bottomOffset = PRIME_BOTTOM_OFFSET_PX;
     if (isYouTube()) {
       const masthead = document.fullscreenElement
         ? null
         : document.querySelector('#masthead-container');
       offset = masthead ? Math.round(masthead.getBoundingClientRect().bottom) : 0;
+      bottomOffset = 0;
     }
     host.style.setProperty('--us-top-offset', `${Math.max(0, offset)}px`);
+    host.style.setProperty('--us-bottom-offset', `${bottomOffset}px`);
   };
   const onFullscreenChange = (): void => attach();
 
