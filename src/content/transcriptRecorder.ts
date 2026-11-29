@@ -19,10 +19,15 @@ export interface TranscriptRecorder {
    * videoTime（秒）の字幕を履歴へ新規記録すべきかを返す。
    * 記録する場合（true）は視聴済み区間を広げる副作用を持つ。
    */
-  shouldRecord(videoTime: number): boolean;
+  shouldRecord(videoTime: number, english?: string): boolean;
   /** シークを受けて、いまの視聴済み区間を閉じる（次の字幕から新しい区間）。 */
   breakRange(): void;
-  /** 視聴済み区間をすべて忘れる（新しい動画の読み込み時に呼ぶ）。 */
+  /**
+   * 視聴済み区間だけを忘れる（新しい動画の読み込み時に呼ぶ）。履歴パネルに残っている
+   * 行は覚えたままにし、同じ字幕を二重に記録しない。
+   */
+  restartCoverage(): void;
+  /** 視聴済み区間も記録済みの字幕もすべて忘れる（履歴の消去・作品切替時に呼ぶ）。 */
   reset(): void;
 }
 
@@ -36,6 +41,8 @@ interface Range { start: number; end: number }
 function createPlaybackCoverage() {
   const closed: Range[] = [];
   let open: Range | null = null;
+  // 続けて再生した区間ごとの通し番号。新しい区間を始めるたびに増える。
+  let run = 0;
   const inside = (r: Range, t: number): boolean => r.start <= t && t <= r.end;
   const close = (): void => {
     if (open) closed.push(open);
@@ -51,8 +58,13 @@ function createPlaybackCoverage() {
       else {
         close();
         open = { start: t, end: t };
+        run++;
       }
     },
+    /** いま伸ばしている区間の通し番号（区間が閉じていれば null）。 */
+    currentRun: (): number | null => (open ? run : null),
+    /** 時刻 t を add したときに入る区間の通し番号。新しい区間になるなら null（既存のどの区間とも別）。 */
+    runFor: (t: number): number | null => (open && t >= open.end ? run : null),
     breakRange: close,
     reset(): void {
       closed.length = 0;
@@ -61,17 +73,65 @@ function createPlaybackCoverage() {
   };
 }
 
+/** 大小文字・句読点・空白の違いを無視して字幕の文面を比べるための正規化。 */
+const normalizeCaption = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+/**
+ * 同じ字幕を「同じ場面のもの」とみなす再生位置の幅（秒）。字幕1枚の表示時間（長くて
+ * 7秒ほど）より少し広く取り、字幕の途中へ着地した巻き戻し（出た時刻が頭からずれる）も拾う。
+ */
+const SAME_SCENE_SECONDS = 8;
+
+/**
+ * 履歴へ記録した字幕の文面と時刻の控え。視聴済み区間（時刻）の判定をすり抜けた重複
+ * （巻き戻し直後の区間の境目、字幕の途中への着地、動画の読み込みで区間を忘れた後の再視聴など）を、
+ * 文面で止める。続けて再生している区間の中で同じ台詞がもう一度出た場合（「No.」「No.」など）は
+ * 別の発話なので止めない。
+ */
+function createRecordedCaptions() {
+  const lines = new Map<number, { text: string; videoTime: number; run: number }>();
+  return {
+    set(id: number, english: string, videoTime: number, run: number): void {
+      lines.set(id, { text: normalizeCaption(english), videoTime, run });
+    },
+    /**
+     * 別の区間で記録済みの近い時刻の行に、この字幕がもう含まれているか。
+     * `partial` のときは途中表示（記録済みの文の頭の部分）も含まれているとみなす。
+     */
+    has(english: string, videoTime: number, run: number | null, partial = false): boolean {
+      const text = normalizeCaption(english);
+      if (!text) return false;
+      for (const line of lines.values()) {
+        if (line.run === run || Math.abs(line.videoTime - videoTime) > SAME_SCENE_SECONDS) continue;
+        if (line.text === text || (partial && line.text.startsWith(`${text} `))) return true;
+      }
+      return false;
+    },
+    clear(): void {
+      lines.clear();
+    },
+  };
+}
+
 export function createTranscriptRecorder(): TranscriptRecorder {
   const coverage = createPlaybackCoverage();
+  const recorded = createRecordedCaptions();
+  let sequence = 0;
 
   return {
-    shouldRecord(videoTime: number): boolean {
+    shouldRecord(videoTime: number, english?: string): boolean {
       if (coverage.covers(videoTime)) return false;
+      if (english !== undefined && recorded.has(english, videoTime, coverage.runFor(videoTime))) return false;
       coverage.add(videoTime);
+      if (english !== undefined) recorded.set(++sequence, english, videoTime, coverage.currentRun() ?? -1);
       return true;
     },
     breakRange: coverage.breakRange,
-    reset: coverage.reset,
+    restartCoverage: coverage.reset,
+    reset(): void {
+      coverage.reset();
+      recorded.clear();
+    },
   };
 }
 
@@ -79,8 +139,9 @@ export function createTranscriptRecorder(): TranscriptRecorder {
 export function createRollingTranscriptRecorder() {
   let sequence = 0;
   const coverage = createPlaybackCoverage();
+  const recorded = createRecordedCaptions();
   let current: { id: number; english: string; videoTime: number; lastTime: number } | undefined;
-  const normalize = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const normalize = normalizeCaption;
   return {
     record(english: string, videoTime: number) {
       if (!Number.isFinite(videoTime)) return null;
@@ -88,6 +149,11 @@ export function createRollingTranscriptRecorder() {
       // それ以外（巻き戻し・視聴済み区間の再生）は記録しない。
       const continuing = current !== undefined && videoTime >= current.lastTime;
       if (continuing ? coverage.coversClosed(videoTime) : coverage.covers(videoTime)) {
+        current = undefined;
+        return null;
+      }
+      // 区間の境目などで時刻の判定をすり抜けても、別の区間で記録済みの行（途中表示を含む）なら記録しない。
+      if (recorded.has(english, videoTime, coverage.runFor(videoTime), true)) {
         current = undefined;
         return null;
       }
@@ -105,6 +171,7 @@ export function createRollingTranscriptRecorder() {
         current = { id: ++sequence, english, videoTime, lastTime: videoTime };
       }
       const { id, videoTime: start } = current;
+      recorded.set(id, current.english, start, coverage.currentRun() ?? -1);
       return { id, english: current.english, videoTime: start };
     },
     /** シーク・広告などで連続が途切れた。行の統合を止め、視聴済み区間も閉じる。 */
@@ -115,6 +182,7 @@ export function createRollingTranscriptRecorder() {
     reset() {
       current = undefined;
       coverage.reset();
+      recorded.clear();
     },
   };
 }
