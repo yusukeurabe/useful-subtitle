@@ -179,6 +179,44 @@ describe('createOverlay — ポップアップを字幕に被せない', () => {
     expect(box.top).toBe(600 - 8 - 420);
   });
 
+  describe('右側の字幕リストにも被せない', () => {
+    // 字幕リスト（右端・幅 300px）が x=880〜1180 を占めている状態。
+    let panelRect: DOMRect | null = new DOMRect(880, 60, 300, 880);
+    const renderWithPanel = (top: number, bottom: number): void => {
+      overlay = createOverlay(noopCallbacks(), {
+        bottomPercent: 10,
+        onBottomChange: () => {},
+        getAvoidRect: () => panelRect,
+      });
+      overlay.renderLine('First line', tokenizeLine('First line'), 0);
+      shadow().querySelector<HTMLElement>('.subtitle')!.getBoundingClientRect =
+        () => new DOMRect(300, top, 600, bottom - top);
+    };
+    const popupLeft = (): number => parseFloat(shadow().querySelector<HTMLElement>('.popup')!.style.left);
+    beforeEach(() => { panelRect = new DOMRect(880, 60, 300, 880); });
+
+    it('字幕右端の語でも、ポップアップを字幕リストの左側に収める', () => {
+      renderWithPanel(600, 700);
+      // 語の中央 x=860 → 本来の左端は 860-150=710、右端 1010 がリスト（880〜）に食い込む。
+      overlay!.openPopup(new DOMRect(830, 610, 60, 30), 'line');
+      expect(popupLeft() + 300).toBeLessThanOrEqual(880 - 8);
+      expect(popupLeft()).toBe(880 - 8 - 300);
+    });
+
+    it('字幕リストに届かない位置なら、従来どおり語の真上に置く', () => {
+      renderWithPanel(600, 700);
+      overlay!.openPopup(new DOMRect(400, 610, 60, 30), 'First');
+      expect(popupLeft()).toBe(430 - 150);
+    });
+
+    it('字幕リストを閉じているときは右へ寄せない', () => {
+      panelRect = null;
+      renderWithPanel(600, 700);
+      overlay!.openPopup(new DOMRect(830, 610, 60, 30), 'line');
+      expect(popupLeft()).toBe(860 - 150);
+    });
+  });
+
   it('字幕の上に入らなければ、字幕の下に置く', () => {
     renderAt(100, 220);
     overlay!.openPopup(new DOMRect(500, 110, 60, 30), 'Hello');

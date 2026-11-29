@@ -71,6 +71,8 @@ async function main(): Promise<void> {
     {
       bottomPercent: settings.subtitleBottomPercent,
       onBottomChange: (percent) => void saveSettingsQuietly({ subtitleBottomPercent: percent }),
+      // 単語ポップアップを右側の字幕リストの裏に隠さないよう、開いているリストを避けて置く。
+      getAvoidRect: () => panel?.occupiedRect() ?? null,
     },
   );
 

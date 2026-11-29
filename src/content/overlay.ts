@@ -34,6 +34,11 @@ export interface OverlayOptions {
   bottomPercent: number;
   /** ユーザーが位置を変えたとき（永続化用）。 */
   onBottomChange: (percent: number) => void;
+  /**
+   * ポップアップを重ねたくない領域（右側の字幕リストなど）のビューポート座標。無ければ null。
+   * 開くたび・内容が変わるたびに聞き直す（リストの開閉に追従するため）。
+   */
+  getAvoidRect?: () => DOMRect | null;
 }
 
 /** ポップアップのエラー表示に添える操作ボタン。onClick が無い間は押せない（処理中の表示）。 */
@@ -629,6 +634,29 @@ export function createOverlay(callbacks: OverlayCallbacks, options: OverlayOptio
    * （複数行の字幕・下の和訳行を含む）。字幕の上 → 入らなければ下 → どちらにも入らなければ
    * 広い側に高さを詰めて（中はスクロール）置く。それも狭すぎるときだけ従来どおり画面内に収める。
    */
+  /**
+   * 右側の字幕リストなど、重ねたくない領域（getAvoidRect）とポップアップが重なるなら横にずらす。
+   * まず領域の左側、入らなければ右側。どちらにも入らない（画面が狭い）ときはそのまま。
+   * 座標は left/top と同じ基準枠（bounds）からの相対値。
+   */
+  const avoidHorizontally = (
+    left: number, top: number, pw: number, ph: number, bounds: DOMRect, margin: number,
+  ): number => {
+    const r = options.getAvoidRect?.();
+    if (!r || r.width <= 0 || r.height <= 0) return left;
+    const aLeft = r.left - bounds.left;
+    const aRight = r.right - bounds.left;
+    const aTop = r.top - bounds.top;
+    const aBottom = r.bottom - bounds.top;
+    const overlaps = left < aRight + margin && left + pw > aLeft - margin && top < aBottom && top + ph > aTop;
+    if (!overlaps) return left;
+    const leftSide = aLeft - margin - pw;
+    if (leftSide >= margin) return leftSide;
+    const rightSide = aRight + margin;
+    if (rightSide + pw <= bounds.width - margin) return rightSide;
+    return left;
+  };
+
   const positionPopup = (anchor: DOMRect): void => {
     if (!popup) return;
     const margin = 8;
@@ -672,6 +700,7 @@ export function createOverlay(callbacks: OverlayCallbacks, options: OverlayOptio
       if (top < margin) top = anchor.bottom - bounds.top + margin;
     }
     top = Math.max(margin, Math.min(top, bounds.height - ph - margin));
+    left = avoidHorizontally(left, top, pw, ph, bounds, margin);
     popup.style.left = `${left}px`;
     popup.style.top = `${top}px`;
   };

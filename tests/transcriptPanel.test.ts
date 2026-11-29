@@ -1724,4 +1724,17 @@ describe('createTranscriptPanel — 開閉トグルと開閉通知', () => {
     panel = createTranscriptPanel({ onSeek: () => {} });
     expect(() => panel!.toggleOpen()).not.toThrow();
   });
+
+  it('occupiedRect は開いて表示中のときだけパネルの位置を返す（ポップアップを避けさせる用）', () => {
+    panel = createTranscriptPanel({ onSeek: () => {} });
+    panelHost().getBoundingClientRect = () => new DOMRect(880, 60, 300, 880);
+    expect(panel.occupiedRect()).toBeNull(); // 最初は閉じている
+    panel.toggleOpen();
+    expect(panel.occupiedRect()).toEqual(new DOMRect(880, 60, 300, 880));
+    panel.setVisible(false); // 作品ページ以外などでページ単位に隠したとき
+    expect(panel.occupiedRect()).toBeNull();
+    panel.setVisible(true);
+    panel.toggleOpen();
+    expect(panel.occupiedRect()).toBeNull();
+  });
 });
