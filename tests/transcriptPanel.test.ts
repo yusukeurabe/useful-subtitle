@@ -9,6 +9,7 @@ import {
   type TranscriptMeaning,
   type TranscriptWordMeaning,
 } from '../src/content/transcriptPanel';
+import { cambridgeUrl } from '../src/shared/dictionary';
 
 const HOST_ID = 'useful-subtitle-transcript';
 
@@ -505,6 +506,22 @@ describe('createTranscriptPanel — 単語ホバーで2段ポップアップ（�
     expect(btn!.getAttribute('aria-label')).toBe('発音を再生');
     btn!.click();
     expect(plays).toEqual([['Break', 'https://x/break.mp3']]);
+  });
+
+  it('ホバーポップアップに単語の Cambridge 英英辞典へのリンクが新しいタブで開く形で出る', async () => {
+    panel = createTranscriptPanel({
+      onSeek: () => {},
+      onExplainWord: async () => ({ ok: true, senses: [], explanation: '' }),
+    });
+    panel.append({ id: 1, english: 'Break a leg!', videoTime: 1 });
+    wordsOf(rowsOf()[0])[0].dispatchEvent(new Event('mouseenter'));
+    await vi.advanceTimersByTimeAsync(500);
+
+    const link = popup()!.querySelector<HTMLAnchorElement>('.hp-word-line a.hp-link');
+    expect(link).not.toBeNull();
+    expect(link!.href).toBe(cambridgeUrl('Break'));
+    expect(link!.target).toBe('_blank');
+    expect(link!.rel).toBe('noopener noreferrer');
   });
 
   it('発音情報の取得前でも 🔊 は出ていて、押すと音源 null で再生を依頼する', async () => {
