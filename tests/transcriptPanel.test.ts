@@ -1129,9 +1129,17 @@ describe('createTranscriptPanel — YouTube のヘッダーを塞がない', () 
     expect(css).toContain('top: calc(var(--us-top-offset, 0px) + 8px)');
   });
 
-  it('YouTube 以外では下げない', () => {
+  it('Prime Video でも YouTube のヘッダーと同じ高さだけ下げる（右上のアイコンを塞がない）', () => {
     const host = mountWithMasthead('https://www.primevideo.com/detail/B0X');
-    expect(host.style.getPropertyValue('--us-top-offset')).toBe('0px');
+    expect(host.style.getPropertyValue('--us-top-offset')).toBe('56px');
+  });
+
+  it('Prime Video は全画面でも右上にアイコンが出るので下げたままにする', () => {
+    const host = mountWithMasthead('https://www.amazon.co.jp/gp/video/detail/B0X');
+    Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: document.body });
+    document.dispatchEvent(new Event('fullscreenchange'));
+    expect(host.style.getPropertyValue('--us-top-offset')).toBe('56px');
+    Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: null });
   });
 });
 

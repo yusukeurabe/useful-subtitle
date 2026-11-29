@@ -6,6 +6,9 @@ import { isYouTube } from './site';
 import { pickNeighbors } from './captionContext';
 import type { CaptionNeighbors } from '../shared/types';
 
+// YouTube の固定ヘッダー（#masthead-container）の高さに合わせた Prime Video 用の下げ幅。
+const PRIME_TOP_OFFSET_PX = 56;
+
 export interface TranscriptEntry {
   /** 行を一意に識別する連番（翻訳の後追い更新に使う）。 */
   id: number;
@@ -1053,12 +1056,17 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
   // YouTube は画面上部に固定ヘッダー（検索・通知ボタン等）があるため、
   // パネルと☰ボタンをその下から始めて、ヘッダーのボタンを塞がないようにする。
   // 全画面ではヘッダーが消えるので上端から使う。
+  // Prime Video はプレイヤー右上に字幕・設定・全画面などのアイコンが並び、
+  // 全画面でも出るため、常に YouTube のヘッダーと同じ高さだけ下げる。
   const syncTopOffset = (): void => {
-    const masthead = isYouTube() && !document.fullscreenElement
-      ? document.querySelector('#masthead-container')
-      : null;
-    const bottom = masthead ? Math.round(masthead.getBoundingClientRect().bottom) : 0;
-    host.style.setProperty('--us-top-offset', `${Math.max(0, bottom)}px`);
+    let offset = PRIME_TOP_OFFSET_PX;
+    if (isYouTube()) {
+      const masthead = document.fullscreenElement
+        ? null
+        : document.querySelector('#masthead-container');
+      offset = masthead ? Math.round(masthead.getBoundingClientRect().bottom) : 0;
+    }
+    host.style.setProperty('--us-top-offset', `${Math.max(0, offset)}px`);
   };
   const onFullscreenChange = (): void => attach();
 
