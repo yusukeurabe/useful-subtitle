@@ -76,6 +76,8 @@ export interface TranscriptPanel {
   updateActiveByTime(currentTime: number): void;
   /** 履歴を全消去する（別作品・別エピソードへ切り替えたときに呼ぶ）。 */
   clear(): void;
+  /** 開いて表示中のパネル（カード）のビューポート座標。閉じている・非表示なら null。字幕のポップアップを被せないため。 */
+  occupiedRect(): DOMRect | null;
   destroy(): void;
 }
 
@@ -1143,6 +1145,11 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
     clear,
     setVisible: setPageVisible,
     toggleOpen: () => setVisible(!open),
+    occupiedRect: () => {
+      if (!open || host.style.display === 'none' || !host.isConnected) return null;
+      const r = panelHost.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 ? r : null;
+    },
     destroy,
   };
 }
