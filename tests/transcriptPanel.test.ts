@@ -1124,21 +1124,30 @@ describe('createTranscriptPanel — YouTube のヘッダーを塞がない', () 
     const host = mountWithMasthead('https://www.youtube.com/watch?v=abc');
     expect(host.style.getPropertyValue('--us-top-offset')).toBe('56px');
     const css = host.shadowRoot!.querySelector('style')!.textContent!;
-    expect(css).toContain('top: var(--us-top-offset, 0px)');
-    expect(css).toContain('height: calc(100% - var(--us-top-offset, 0px))');
-    expect(css).toContain('top: calc(var(--us-top-offset, 0px) + 8px)');
+    expect(css).toContain('top: calc(var(--us-top-offset, 0px) + 12px)');
+    expect(css).toContain('height: calc(100% - var(--us-top-offset, 0px) - 24px)');
   });
 
-  it('Prime Video でも YouTube のヘッダーと同じ高さだけ下げる（右上のアイコンを塞がない）', () => {
+  it('YouTube は下を空けず、Prime 用の見た目も付けない', () => {
+    const host = mountWithMasthead('https://www.youtube.com/watch?v=abc');
+    expect(host.style.getPropertyValue('--us-bottom-offset')).toBe('0px');
+    expect(host.dataset.site).toBeUndefined();
+  });
+
+  it('Prime Video は右上のアイコンとシークバーを避けて上下を空け、浮きカードの見た目にする', () => {
     const host = mountWithMasthead('https://www.primevideo.com/detail/B0X');
-    expect(host.style.getPropertyValue('--us-top-offset')).toBe('56px');
+    expect(host.style.getPropertyValue('--us-top-offset')).toBe('96px');
+    expect(host.style.getPropertyValue('--us-bottom-offset')).toBe('140px');
+    expect(host.dataset.site).toBe('prime');
+    const css = host.shadowRoot!.querySelector('style')!.textContent!;
+    expect(css).toContain(':host([data-site="prime"]) .panel');
   });
 
   it('Prime Video は全画面でも右上にアイコンが出るので下げたままにする', () => {
     const host = mountWithMasthead('https://www.amazon.co.jp/gp/video/detail/B0X');
     Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: document.body });
     document.dispatchEvent(new Event('fullscreenchange'));
-    expect(host.style.getPropertyValue('--us-top-offset')).toBe('56px');
+    expect(host.style.getPropertyValue('--us-top-offset')).toBe('96px');
     Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: null });
   });
 });
