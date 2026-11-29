@@ -159,7 +159,8 @@ async function main(): Promise<void> {
     // 判定して履歴を全消去する。メディアイベントはバブリングしないため document の
     // キャプチャ段で受ける。
     const handleMediaLoad = (): void => {
-      recorder.reset();
+      // 区間だけ忘れる。履歴に残っている行は覚えたままにし、同じ字幕を二重に足さない。
+      recorder.restartCoverage();
       maybeResetForNewTitle();
     };
     for (const ev of ['loadstart', 'emptied', 'durationchange'] as const) {
@@ -244,7 +245,7 @@ async function main(): Promise<void> {
     // 画面上の字幕・翻訳（overlay）は再視聴中も従来どおり表示する。
     const entry = !panel || text === resumedText ? null
       : youtube ? rollingRecorder.record(text, videoTime)
-        : recorder.shouldRecord(videoTime) ? { id: ++entryId, english: text, videoTime } : null;
+        : recorder.shouldRecord(videoTime, text) ? { id: ++entryId, english: text, videoTime } : null;
     const recordedId = entry?.id ?? null;
     if (entry) {
       panel?.append(entry);

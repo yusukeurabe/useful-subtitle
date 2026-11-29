@@ -73,6 +73,41 @@ describe('createTranscriptRecorder — 履歴へ記録すべきかの判定', ()
     expect(r.shouldRecord(5)).toBe(true);
     expect(r.shouldRecord(12)).toBe(true);
   });
+
+  it('巻き戻した先から再生し直して、記録済み区間の手前で同じ字幕が出ても記録しない（回帰: 同じ字幕が溜まる）', () => {
+    const r = createTranscriptRecorder();
+    // 字幕の途中（30.2）へ着地して見始めたので、A は頭より少し後の時刻で記録されている
+    expect(r.shouldRecord(30.2, 'Where are you going?')).toBe(true);
+    expect(r.shouldRecord(33, 'To the station.')).toBe(true);
+    r.breakRange(); // 少し前へ巻き戻す
+    expect(r.shouldRecord(26, 'Wait a second.')).toBe(true); // 前は見ていない字幕
+    // 同じ A が頭（30.0）から出る。区間の手前なので時刻では弾けないが、文面で同じと分かる
+    expect(r.shouldRecord(30.0, 'Where are you going?')).toBe(false);
+    expect(r.shouldRecord(33, 'To the station.')).toBe(false);
+  });
+
+  it('動画の読み込みで区間を忘れても、履歴に残っている字幕は二重に記録しない', () => {
+    const r = createTranscriptRecorder();
+    expect(r.shouldRecord(10, 'Hi.')).toBe(true);
+    r.restartCoverage();
+    expect(r.shouldRecord(10.05, 'hi')).toBe(false); // 大小文字・句読点の違いは同じ字幕
+    expect(r.shouldRecord(12, 'How are you?')).toBe(true);
+  });
+
+  it('続けて再生中に同じ台詞がもう一度出たとき・遠い場面の同じ台詞は記録する', () => {
+    const r = createTranscriptRecorder();
+    expect(r.shouldRecord(5, 'No.')).toBe(true);
+    expect(r.shouldRecord(8, 'No.')).toBe(true);
+    r.breakRange();
+    expect(r.shouldRecord(100, 'No.')).toBe(true);
+  });
+
+  it('reset() では記録済みの字幕も忘れる（履歴の消去後は同じ字幕も記録する）', () => {
+    const r = createTranscriptRecorder();
+    expect(r.shouldRecord(10, 'Hi.')).toBe(true);
+    r.reset();
+    expect(r.shouldRecord(10, 'Hi.')).toBe(true);
+  });
 });
 
 describe('YouTube の途中字幕の統合', () => {
@@ -116,5 +151,15 @@ describe('YouTube の途中字幕の統合', () => {
     expect(r.record('Another line', 12)?.id).toBe(4);
     // 視聴済み区間へ入ったら記録しない（続きの行でも重複させない）
     expect(r.record('Late line', 1200)).toBeNull();
+  });
+  it('巻き戻し後、記録済み区間の手前で同じ行が途中表示から出ても記録しない（回帰: 同じ字幕が溜まる）', () => {
+    const r = createRollingTranscriptRecorder();
+    expect(r.record('Good morning', 30.2)?.id).toBe(1);
+    expect(r.record('Good morning everyone', 30.6)?.id).toBe(1);
+    r.breakSequence(); // 少し前へ巻き戻す
+    expect(r.record('Earlier line', 25)?.id).toBe(2);
+    expect(r.record('Good', 30.0)).toBeNull();
+    expect(r.record('Good morning', 30.1)).toBeNull();
+    expect(r.record('Next line', 34)?.id).toBe(3);
   });
 });
