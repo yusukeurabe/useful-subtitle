@@ -1,6 +1,6 @@
 import { tokenizeLine } from '../shared/tokenize';
 import type { WordSense } from '../shared/explanation';
-import { formatIpaForDisplay } from '../shared/dictionary';
+import { cambridgeUrl, formatIpaForDisplay } from '../shared/dictionary';
 import { createCloseIcon, createSpeakerButton, createTrashIcon } from './icons';
 import { isYouTube } from './site';
 import { pickNeighbors } from './captionContext';
@@ -270,6 +270,11 @@ const STYLES = `
 .hover-popup .hp-audio-btn:hover { background: rgba(86, 156, 255, 0.15); color: #b3cdff; }
 .hover-popup .hp-audio-btn:active { background: rgba(86, 156, 255, 0.28); }
 .hover-popup .hp-ipa { color: #b9c4d6; font-size: 13px; font-family: "SF Mono", Menlo, Consolas, monospace; }
+.hover-popup .hp-link {
+  margin-left: auto; color: #8ab4ff; text-decoration: none; font-size: 12px; line-height: 1.2;
+  border: 1px solid #2f3b52; border-radius: 6px; padding: 3px 8px; white-space: nowrap;
+}
+.hover-popup .hp-link:hover { background: rgba(86, 156, 255, 0.15); }
 .hover-popup .hp-label { font-size: 11px; color: #8ab4ff; font-weight: 700; margin-bottom: 2px; }
 .hover-popup .hp-senses {
   display: grid; grid-template-columns: auto 1fr; column-gap: 10px; row-gap: 2px;
@@ -724,6 +729,17 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
         ipaEl.textContent = ipa;
         line.appendChild(ipaEl);
       }
+      // 字幕上のポップアップと同じく、Cambridge 英英辞典へのリンクを行の右端に置く。
+      const link = document.createElement('a');
+      link.className = 'hp-link';
+      link.textContent = 'Cambridge ↗';
+      link.title = 'Cambridge 英英辞典で開く';
+      link.href = cambridgeUrl(word);
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      // 行クリック（シーク）などに伝わらないよう止める。既定動作（新しいタブ）は残す。
+      link.addEventListener('click', (e) => e.stopPropagation());
+      line.appendChild(link);
       sec.appendChild(line);
       renderWordBody(sec, wordRes);
       hoverPopup.appendChild(sec);
