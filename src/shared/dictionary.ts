@@ -50,13 +50,13 @@ export function isSingleWord(selection: string): boolean {
 
 export const CAMBRIDGE_BASE = 'https://dictionary.cambridge.org';
 
-/** Cambridge（英英）の URL。単語は直接ページ、フレーズは検索エンドポイント。 */
+/** Cambridge（英英・アメリカ英語版 /us/）の URL。単語は直接ページ、フレーズは検索エンドポイント。 */
 export function cambridgeUrl(selection: string): string {
   const norm = normalizeWord(selection);
   if (isSingleWord(selection)) {
-    return `${CAMBRIDGE_BASE}/dictionary/english/${encodeURIComponent(norm)}`;
+    return `${CAMBRIDGE_BASE}/us/dictionary/english/${encodeURIComponent(norm)}`;
   }
-  return `${CAMBRIDGE_BASE}/search/direct/?datasetsearch=english&q=${encodeURIComponent(norm)}`;
+  return `${CAMBRIDGE_BASE}/us/search/direct/?datasetsearch=english&q=${encodeURIComponent(norm)}`;
 }
 
 interface RawPhonetic {
