@@ -52,12 +52,12 @@ describe('isSingleWord', () => {
 describe('cambridgeUrl (english monolingual)', () => {
   it('links directly to the entry for a single word', () => {
     expect(cambridgeUrl('Resilient')).toBe(
-      'https://dictionary.cambridge.org/dictionary/english/resilient',
+      'https://dictionary.cambridge.org/us/dictionary/english/resilient',
     );
   });
   it('uses the search endpoint for a phrase', () => {
     expect(cambridgeUrl('break a leg')).toBe(
-      'https://dictionary.cambridge.org/search/direct/?datasetsearch=english&q=break%20a%20leg',
+      'https://dictionary.cambridge.org/us/search/direct/?datasetsearch=english&q=break%20a%20leg',
     );
   });
   it('encodes the query', () => {
