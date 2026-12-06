@@ -253,11 +253,14 @@ const STYLES = `
   top: calc(var(--us-top-offset, 0px) + 8px); right: 16px;
   background: rgba(15, 17, 22, 0.6); backdrop-filter: blur(12px);
 }
+/* 幅は内容によらず固定する（読み込み中→結果で幅が変わると、中身の折り返し・高さごと変わってずれるため）。 */
 .hover-popup {
-  position: fixed; max-width: 320px; min-width: 200px;
+  position: fixed; box-sizing: border-box; width: 320px; max-width: calc(100vw - 16px);
   background: #1e1e1e; color: #f3f3f3; border: 1px solid #444; border-radius: 10px;
   padding: 10px 12px; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
   font-size: 13px; line-height: 1.6; pointer-events: auto; z-index: 2147483001;
+  /* 背は開いた時点の高さで固定し（hoverFixedHeight）、結果がそれより多いぶんは中でスクロールする。 */
+  overflow-y: auto; overscroll-behavior: contain;
 }
 .hover-popup .hp-section { display: flex; flex-direction: column; }
 .hover-popup .hp-section + .hp-section { margin-top: 8px; padding-top: 8px; border-top: 1px solid #3a3a3a; }
@@ -293,6 +296,23 @@ const STYLES = `
 .hover-popup .hp-body { white-space: pre-wrap; }
 .hover-popup .hp-body.loading { opacity: 0.7; }
 .hover-popup .hp-body.err { color: #ff8a8a; }
+/* 読み込み中のスケルトン。1 本の高さ＝その場所に入る文字 1 行ぶん（字の大きさ×行の高さ）にして、
+   結果が届いて文字に置き換わっても背の高さがほぼ変わらないようにする。 */
+.hover-popup .hp-skeleton { display: flex; flex-direction: column; }
+.hover-popup .hp-skel-line { height: 1.6em; display: flex; align-items: center; }
+.hover-popup .hp-skel-line::before {
+  content: ''; display: block; width: 100%; height: 0.8em; border-radius: 4px;
+  background: #343434; animation: us-hp-skel-pulse 1.2s ease-in-out infinite;
+}
+.hover-popup .hp-skel-line:last-child::before { width: 60%; }
+/* 品詞の訳（.hp-gloss と同じ 12px）と、その下の英語の定義（.hp-def と同じ 11px・行の高さ・余白）。 */
+.hover-popup .hp-skel-gloss { font-size: 12px; margin-top: 2px; }
+.hover-popup .hp-skel-gloss::before { width: 55%; }
+.hover-popup .hp-skel-def { font-size: 11px; height: 1.45em; margin: -1px 0 3px; padding-left: 56px; }
+.hover-popup .hp-skel-def.hp-skel-last::before { width: 70%; }
+.hover-popup .hp-skel-senses { margin-bottom: 4px; }
+.hover-popup .hp-skeleton .hp-expl, .hover-popup .hp-skeleton .hp-trans { display: flex; flex-direction: column; }
+@keyframes us-hp-skel-pulse { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
 /* 行の単語以外ホバーで英文の下に差し込む和訳＋解説（出したまま残す）。 */
 .row .row-meaning { margin-top: 4px; }
 .row .row-meaning .rm-trans { font-size: 12px; line-height: 1.4; color: #ffe08a; white-space: pre-wrap; }
@@ -561,6 +581,9 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
   let closeTimer: ReturnType<typeof setTimeout> | undefined;
   // 応答の競合ガード。開く/閉じる/別単語へ移るたびに増やし、古い応答を破棄する。
   let hoverSeq = 0;
+  // 単語ごとに、開いた直後（スケルトン表示時）の高さで背を固定する。結果が届いても大きさは変えず、
+  // 多いぶんはポップアップの中でスクロールする（背が伸び縮みすると中身や位置がずれるため）。0＝まだ測っていない。
+  let hoverFixedHeight = 0;
 
   const clearDwell = (): void => {
     dwellRow = null;
@@ -603,7 +626,15 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
     if (!hoverPopup) return;
     const r = anchor.getBoundingClientRect();
     const margin = 8;
-    const pw = hoverPopup.offsetWidth || 280;
+    // 単語を開いた直後（スケルトン表示時）に一度だけ測り、その高さ（画面に入る範囲）で固定する。
+    if (hoverFixedHeight === 0) {
+      hoverPopup.style.height = '';
+      hoverFixedHeight = hoverPopup.offsetHeight || 0;
+    }
+    if (hoverFixedHeight > 0) {
+      hoverPopup.style.height = `${Math.min(hoverFixedHeight, window.innerHeight - margin * 2)}px`;
+    }
+    const pw = hoverPopup.offsetWidth || 320;
     const ph = hoverPopup.offsetHeight || 0;
     // パネルは右端なのでカードは行の左側へ開く。入らなければ左端にクランプ。
     let left = r.left - pw - margin;
@@ -613,13 +644,47 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
     hoverPopup.style.top = `${top}px`;
   };
 
+  // 読み込み中のスケルトン。結果の典型的な文量（品詞 2 つ＋英語の定義、短めの説明、一文の和訳）で先に場所を取る。
+  // 開いた時点のこの高さでポップアップの背を固定し（hoverFixedHeight）、結果のほうが多ければ中をスクロールさせる。
+  // 多めに見込むと短い結果で下に余白が残るので、ふだん届く量よりやや少なめにしている。
+  const HP_SKELETON_SENSES = 2;
+  const HP_SKELETON_DEF_LINES = 1;
+  const HP_SKELETON_EXPL_LINES = 4;
+  const HP_SKELETON_TRANS_LINES = 1;
+  const skelLines = (parent: HTMLElement, count: number, extraClass = ''): void => {
+    for (let i = 0; i < count; i++) {
+      const line = document.createElement('div');
+      line.className = `hp-skel-line${extraClass ? ` ${extraClass}` : ''}`;
+      parent.appendChild(line);
+    }
+  };
+  const createHpSkeleton = (): HTMLDivElement => {
+    const wrap = document.createElement('div');
+    // 'hp-body loading' は従来の読み込み中表示と同じクラス（読み込み中かどうかの目印）。
+    wrap.className = 'hp-body loading hp-skeleton';
+    wrap.setAttribute('role', 'status');
+    wrap.setAttribute('aria-label', 'Thinking…');
+    return wrap;
+  };
+
   // 単語セクションの中身（senses + 解説）を描画。loading=null、エラー=string、成功=オブジェクト。
   const renderWordBody = (host: HTMLDivElement, res: TranscriptWordMeaning | null): void => {
     if (res === null) {
-      const loading = document.createElement('div');
-      loading.className = 'hp-body loading';
-      loading.textContent = 'Thinking…';
-      host.appendChild(loading);
+      // 結果と同じ並び（品詞の訳＋その下の英語の定義 → 説明）でスケルトンを置く。
+      const wrap = createHpSkeleton();
+      const senses = document.createElement('div');
+      senses.className = 'hp-skel-senses';
+      for (let i = 0; i < HP_SKELETON_SENSES; i++) {
+        skelLines(senses, 1, 'hp-skel-gloss');
+        for (let j = 0; j < HP_SKELETON_DEF_LINES; j++) {
+          skelLines(senses, 1, j === HP_SKELETON_DEF_LINES - 1 ? 'hp-skel-def hp-skel-last' : 'hp-skel-def');
+        }
+      }
+      const expl = document.createElement('div');
+      expl.className = 'hp-expl';
+      skelLines(expl, HP_SKELETON_EXPL_LINES);
+      wrap.append(senses, expl);
+      host.appendChild(wrap);
       return;
     }
     if (!res.ok) {
@@ -661,10 +726,19 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
   // 文セクションの中身（和訳 + 解説）を描画。
   const renderSentenceBody = (host: HTMLDivElement, res: TranscriptMeaning | null): void => {
     if (res === null) {
-      const loading = document.createElement('div');
-      loading.className = 'hp-body loading';
-      loading.textContent = 'Thinking…';
-      host.appendChild(loading);
+      // 結果と同じ並び（ラベル「和訳」→訳→解説）でスケルトンを置く。
+      const wrap = createHpSkeleton();
+      const label = document.createElement('div');
+      label.className = 'hp-label';
+      label.textContent = '和訳';
+      const trans = document.createElement('div');
+      trans.className = 'hp-trans';
+      skelLines(trans, HP_SKELETON_TRANS_LINES);
+      const expl = document.createElement('div');
+      expl.className = 'hp-expl';
+      skelLines(expl, HP_SKELETON_EXPL_LINES);
+      wrap.append(label, trans, expl);
+      host.appendChild(wrap);
       return;
     }
     if (!res.ok) {
@@ -787,6 +861,7 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
     hoverRow = row;
     setTargetWord(wordEl);
     const seq = ++hoverSeq;
+    hoverFixedHeight = 0; // 別の単語に切り替えたら、その単語のスケルトンの高さで測り直す。
     if (!hoverPopup) {
       hoverPopup = document.createElement('div');
       hoverPopup.className = 'hover-popup';
