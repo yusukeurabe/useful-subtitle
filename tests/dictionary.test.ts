@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   normalizeWord,
+  dictionaryHeadword,
   isSingleWord,
   cambridgeUrl,
   extractWordInfo,
@@ -61,8 +62,36 @@ describe('cambridgeUrl (english monolingual)', () => {
       'https://dictionary.cambridge.org/us/search/direct/?datasetsearch=english&q=break%20a%20leg',
     );
   });
+  it("links a possessive to the headword's entry", () => {
+    expect(cambridgeUrl("hull's")).toBe('https://dictionary.cambridge.org/us/dictionary/english/hull');
+  });
   it('encodes the query', () => {
     expect(cambridgeUrl("rock 'n' roll")).toContain('q=rock%20');
+  });
+});
+
+describe('dictionaryHeadword', () => {
+  it("strips possessive 's and is/has/will/would/am/are/have contractions", () => {
+    expect(dictionaryHeadword("hull's")).toBe('hull');
+    expect(dictionaryHeadword("Hull’s,")).toBe('hull');
+    expect(dictionaryHeadword("he'll")).toBe('he');
+    expect(dictionaryHeadword("they've")).toBe('they');
+    expect(dictionaryHeadword("you're")).toBe('you');
+    expect(dictionaryHeadword("she'd")).toBe('she');
+    expect(dictionaryHeadword("I'm")).toBe('i');
+    expect(dictionaryHeadword("O'Neill's")).toBe("o'neill");
+  });
+  it("drops the apostrophe of a plural possessive", () => {
+    expect(dictionaryHeadword("boys'")).toBe('boys');
+  });
+  it("keeps words whose apostrophe belongs to the entry", () => {
+    for (const w of ["don't", "won't", "can't", "ain't", "let's", "o'clock", "ma'am", "y'all", "O'Brien", "rock'n'roll", "well-known"]) {
+      expect(dictionaryHeadword(w)).toBe(normalizeWord(w));
+    }
+  });
+  it('leaves phrases and a bare clitic alone', () => {
+    expect(dictionaryHeadword("the hull's")).toBe("the hull's");
+    expect(dictionaryHeadword("'s")).toBe("'s");
   });
 });
 

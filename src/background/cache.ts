@@ -17,7 +17,8 @@ const STORAGE_PREFIX = 'cache:';
  * （古いエントリは storage に残るが orphan として無視される。）
  */
 // v8: 名詞・動詞のコード（C/U・I/T）を Cambridge の文法コードに差し替えるようにした。
-const EXPLANATION_PROMPT_VERSION = 'v8';
+// v9: hull's などは見出し語（hull）で辞書を引き、その旨をプロンプトで伝えるようにした。
+const EXPLANATION_PROMPT_VERSION = 'v9';
 
 /**
  * explainSentence プロンプトのバージョン。v1 は前後の字幕を渡す前の形式（バージョン欄なし）。

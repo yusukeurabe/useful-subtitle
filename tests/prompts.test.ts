@@ -18,6 +18,18 @@ describe('buildTranslationPrompt', () => {
   });
 });
 
+describe('buildExplanationPrompt の見出し語', () => {
+  it("hull's は見出し語 hull について書かせ、's の働きは説明行に回す", () => {
+    const { system, user } = buildExplanationPrompt("hull's", "The ship's hull's been breached.", 'ja');
+    expect(system).toContain('見出し語 "hull"');
+    expect(user).toContain('"hull\'s"');
+  });
+  it('短縮の無い語・n\'t の語には見出し語の指示を付けない', () => {
+    expect(buildExplanationPrompt('hull', 'The hull.', 'ja').system).not.toContain('見出し語 "');
+    expect(buildExplanationPrompt("don't", "Don't go.", 'ja').system).not.toContain('見出し語 "');
+  });
+});
+
 describe('buildExplanationPrompt の辞書の品詞', () => {
   it('辞書の品詞を渡すと、その品詞だけで書くよう指示する（incremental が名詞にされた不具合）', () => {
     const { system } = buildExplanationPrompt('incremental', '$30 trillion a year incremental.', 'ja', undefined, ['adjective']);
