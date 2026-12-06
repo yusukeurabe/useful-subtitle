@@ -37,6 +37,23 @@ describe('tokenizeLine', () => {
     expect(words('AT&T and Q&A')).toEqual(['AT&T', 'and', 'Q&A']);
   });
 
+  it('keeps a dot-separated abbreviation as a single word', () => {
+    expect(words('Get to the o.r. now')).toEqual(['Get', 'to', 'the', 'o.r.', 'now']);
+    expect(words('Back in the U.S.')).toEqual(['Back', 'in', 'the', 'U.S.']);
+    expect(words('fruit, e.g. apples')).toEqual(['fruit', 'e.g.', 'apples']);
+    expect(words('Jim, a.k.a. the boss, has a Ph.D.')).toEqual(['Jim', 'a.k.a.', 'the', 'boss', 'has', 'a', 'Ph.D.']);
+    expect(words('at 9 a.m.')).toEqual(['at', 'a.m.']);
+    expect(words('the U.S.A')).toEqual(['the', 'U.S.A']);
+    expect(text('Get to the o.r. now.')).toBe('Get to the o.r. now.');
+  });
+
+  it('does not join ordinary words around a dot', () => {
+    expect(words('Mr. Smith')).toEqual(['Mr', 'Smith']);
+    expect(words('I said no.Then I left.')).toEqual(['I', 'said', 'no', 'Then', 'I', 'left']);
+    expect(words('the end.Now')).toEqual(['the', 'end', 'Now']);
+    expect(words('Wait... no')).toEqual(['Wait', 'no']);
+  });
+
   it('treats a spaced ampersand as a separator', () => {
     expect(words('rock & roll')).toEqual(['rock', 'roll']);
     expect(words('R& D')).toEqual(['R', 'D']);
