@@ -5,6 +5,7 @@ import {
   cambridgeRedirectTarget,
   isRelatedHeadword,
   inflectionBaseCandidates,
+  verbBaseCandidates,
   isSingleWord,
   cambridgeUrl,
   extractWordInfo,
@@ -533,3 +534,13 @@ describe('inflectionBaseCandidates', () => {
   });
 });
 
+
+describe('verbBaseCandidates', () => {
+  it('動詞の活用形に見える語だけ原形の候補を返す', () => {
+    expect(verbBaseCandidates('soiled')[0]).toBe('soil');
+    expect(verbBaseCandidates('running')).toContain('run');
+    expect(verbBaseCandidates('soils')).toEqual(['soil']);
+    expect(verbBaseCandidates('boxer')).toEqual([]);
+    expect(verbBaseCandidates('dirty')).toEqual([]);
+  });
+});

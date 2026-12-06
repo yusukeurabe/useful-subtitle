@@ -114,8 +114,8 @@ async function main(): Promise<void> {
             ...neighbors,
           });
           if (!res.ok) return { ok: false, error: res.error };
-          const { senses, explanation } = parseExplanation(res.text);
-          return { ok: true, senses, explanation };
+          const { senses, explanation, verbBase } = parseExplanation(res.text);
+          return verbBase ? { ok: true, senses, explanation, verbBase } : { ok: true, senses, explanation };
         },
         onExplain: async (sentence, neighbors) => {
           const res = await sendRequest({ type: 'explainSentence', text: sentence, ...neighbors });

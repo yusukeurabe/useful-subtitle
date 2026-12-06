@@ -62,10 +62,11 @@ export function buildExplanationPrompt(
   neighbors?: CaptionNeighbors,
   dictionaryPos?: string[],
   definitionCandidates?: NumberedDefinition[],
+  verbBase?: string,
 ): PromptParts {
   const label = LANGUAGE_LABEL[language];
   const prompt = isSingleWord(selection)
-    ? buildWordExplanationPrompt(selection, context, label, dictionaryPos, definitionCandidates)
+    ? buildWordExplanationPrompt(selection, context, label, dictionaryPos, definitionCandidates, verbBase)
     : buildPhraseExplanationPrompt(selection, context, label);
   if (!hasNeighbors(neighbors)) return prompt;
   // 文やフレーズが字幕をまたいでいると、対象の字幕だけでは意味を取り違える
@@ -100,11 +101,29 @@ function headwordRule(selection: string): string {
 }
 
 /**
+ * soiled のように活用形そのものが形容詞などの見出し語だと、辞書の品詞はその形の品詞だけになり、
+ * 文脈で明らかに動詞（soil の過去形）として使われていても形容詞として解説してしまう。
+ * 原形の動詞が辞書にあるときは、文脈で動詞なら原形の動詞として書かせ、どちらで書いたかを
+ * 「原形: soil」の行で返させる（拡張機能がリンク先を原形のページに切り替える）。
+ */
+function verbBaseRule(selection: string, verbBase: string | undefined): string {
+  if (!verbBase) return '';
+  return (
+    `"${selection}" は動詞 "${verbBase}" の活用形（過去形・過去分詞・三人称単数現在・-ing 形）でもあり、` +
+    `辞書の動詞 "${verbBase}" の品詞: verb\n` +
+    `文脈で動詞として使われているときは、"${selection}" 自身の品詞の行は出さず、動詞 "${verbBase}" の品詞行だけを` +
+    `V のコードで書く（日本語訳は "${verbBase}" の訳を原形の形で）。そのときは1行目に「原形: ${verbBase}」とだけ書き、` +
+    `説明行で "${verbBase}" の何形か（過去形・過去分詞など）を補足する。` +
+    `文脈で動詞として使われていなければ、"${selection}" 自身の品詞で書き、「原形:」の行は出さない。\n`
+  );
+}
+
+/**
  * 品詞は辞書に載っているものだけにさせる。AI は文脈に引っ張られ、"$30 trillion a year
  * incremental" の incremental（辞書では形容詞のみ）を名詞 N[C/U] として返した。
  * 辞書の品詞が取れたときはそれを渡し、取れないときも文脈から品詞を作らないよう指示する。
  */
-function partOfSpeechRule(dictionaryPos: string[] | undefined): string {
+function partOfSpeechRule(dictionaryPos: string[] | undefined, verbBase?: string): string {
   const base =
     '品詞は英英辞典に見出し語として載っている品詞だけにする。' +
     '文脈で別の品詞のように使われていても、辞書に無い品詞の行は作らず、その使われ方は説明行で補足する。\n';
@@ -112,7 +131,9 @@ function partOfSpeechRule(dictionaryPos: string[] | undefined): string {
   return (
     base +
     `辞書に載っている品詞: ${dictionaryPos.join(', ')}\n` +
-    'この品詞だけで品詞行を書き（それぞれ対応する品詞コードにする）、これ以外の品詞の行は出さない。\n'
+    'この品詞だけで品詞行を書き（それぞれ対応する品詞コードにする）、これ以外の品詞の行は出さない' +
+    (verbBase ? `（下の動詞 "${verbBase}" の行だけは例外）` : '') +
+    '。\n'
   );
 }
 
@@ -154,12 +175,16 @@ function buildWordExplanationPrompt(
   label: string,
   dictionaryPos?: string[],
   definitionCandidates?: NumberedDefinition[],
+  verbBase?: string,
 ): PromptParts {
   return {
     system:
       'あなたは日本語話者の英語学習を助けるチューターです。' +
       '次の形式で出力してください（前置き・引用符・装飾は付けない）。\n' +
-      '品詞や定義の候補をどう選んだかなど、考えた過程は一切出力しない。1行目から品詞行を書き、品詞行と説明行以外は出さない。\n' +
+      '品詞や定義の候補をどう選んだかなど、考えた過程は一切出力しない。' +
+      (verbBase
+        ? '1行目から品詞行を書き（下の「原形:」の行を書くときはその次の行から）、品詞行と説明行以外は出さない。\n'
+        : '1行目から品詞行を書き、品詞行と説明行以外は出さない。\n') +
       '\n' +
       '選択は1単語です。文脈中で慣用句や句動詞の一部として使われていても、' +
       '単語そのものとしての品詞ごとに1行、必ず「品詞コード: 日本語訳 | 英語の定義」の形' +
@@ -169,7 +194,8 @@ function buildWordExplanationPrompt(
       '品詞コードは次から1つ選ぶ（コードだけを出力し、括弧書きの日本語名は付けない）:\n' +
       '  N[C] N[U] N[C/U] V[I] V[T] V[I/T] Adj. Adv. Pron. Prep. Conj. Det. Int.\n' +
       headwordRule(selection) +
-      partOfSpeechRule(dictionaryPos) +
+      partOfSpeechRule(dictionaryPos, verbBase) +
+      verbBaseRule(selection, verbBase) +
       definitionCandidatesRule(definitionCandidates) +
       '\n' +
       `【最後に必ず1行】「説明: ${label}で、文脈に沿った意味を簡潔に（2〜4文）」。` +

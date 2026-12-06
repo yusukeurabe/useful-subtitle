@@ -64,7 +64,8 @@ export interface Overlay {
   setTranslation(state: TranslationState): void;
   openPopup(anchor: DOMRect, selection: string): number;
   isPopupCurrent(token: number): boolean;
-  setPopupMeaning(explanation: string, senses: WordSense[]): void;
+  /** verbBase は文脈で動詞の活用形（soiled → soil）として解説したときの原形。リンクをその語のページに向ける。 */
+  setPopupMeaning(explanation: string, senses: WordSense[], verbBase?: string): void;
   setPopupError(message: string, action?: PopupAction): void;
   /** headword は Cambridge で引いた見出し語が選択語と違うとき（strips → strip）。リンクをその語のページに向ける。 */
   setPopupWordInfo(ipa: string | null, audioUrl: string | null, headword?: string): void;
@@ -455,6 +456,8 @@ export function createOverlay(callbacks: OverlayCallbacks, options: OverlayOptio
   let popupBody: HTMLDivElement | null = null;
   let popupIpa: HTMLSpanElement | null = null;
   let popupLink: HTMLAnchorElement | null = null;
+  /** 開いているポップアップのリンクを、解説が原形の動詞のページへ向けたか。 */
+  let popupVerbBase = false;
   let popupSenses: HTMLDivElement | null = null;
   let popupSentence: HTMLDivElement | null = null;
   let popupAnchor: DOMRect | null = null;
@@ -805,6 +808,7 @@ export function createOverlay(callbacks: OverlayCallbacks, options: OverlayOptio
     link.rel = 'noopener noreferrer';
     head.appendChild(link);
     popupLink = link;
+    popupVerbBase = false;
 
     p.appendChild(head);
 
@@ -829,8 +833,12 @@ export function createOverlay(callbacks: OverlayCallbacks, options: OverlayOptio
     return popupGeneration;
   }
 
-  function setPopupMeaning(explanation: string, senses: WordSense[]): void {
+  function setPopupMeaning(explanation: string, senses: WordSense[], verbBase?: string): void {
     popupMeasuring = false;
+    if (verbBase && popupLink) {
+      popupLink.href = cambridgeUrl(verbBase);
+      popupVerbBase = true;
+    }
     if (popupBody) {
       popupBody.className = 'body';
       popupBody.textContent = explanation;
@@ -883,7 +891,8 @@ export function createOverlay(callbacks: OverlayCallbacks, options: OverlayOptio
   function setPopupWordInfo(ipa: string | null, audioUrl: string | null, headword?: string): void {
     popupAudioUrl = audioUrl;
     // Cambridge は strips を median へ転送するなど別の語へ飛ばすことがあるので、辞書を引けた見出し語のページへ向ける。
-    if (headword && popupLink) popupLink.href = cambridgeUrl(headword);
+    // 解説が原形の動詞のページへ向けた後なら、それを優先する（発音の取得が後から届くことがある）。
+    if (headword && popupLink && !popupVerbBase) popupLink.href = cambridgeUrl(headword);
     if (!popupIpa) return;
     const display = ipa ? formatIpaForDisplay(ipa) : '';
     if (display) {
