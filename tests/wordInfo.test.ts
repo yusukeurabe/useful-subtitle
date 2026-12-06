@@ -130,6 +130,15 @@ describe('createWordInfoFetcher', () => {
     expect(info.audioUrl).toBe('https://api.dictionaryapi.dev/media/pronunciations/en/run-us.mp3');
   });
 
+  it('Cambridge の文法コード（C/U・I/T）を返す（予備APIで補うときも残す）', async () => {
+    const html =
+      '<div class="pos-header dpos-h"><span class="hw dhw">run</span><span class="pos dpos">verb</span></div>' +
+      '<div class="pr dsense "><span class="gram dgram"><a>[ <span class="gc dgc">I</span> or <span class="gc dgc">T</span> ]</a></span></div>' +
+      CAMBRIDGE_IPA_ONLY;
+    const f = fetcher(response(html), response(DICT_API_JSON));
+    expect((await createWordInfoFetcher(f)('run')).grammar).toEqual({ verb: 'I/T' });
+  });
+
   it('品詞と定義が取れた結果は覚えておく', async () => {
     const html =
       '<div class="pos-header dpos-h"><span class="hw dhw">run</span><span class="pos dpos">verb</span></div>' +

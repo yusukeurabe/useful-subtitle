@@ -7,7 +7,7 @@ import type { NativeParams, NativeContext } from './nativeClient';
 import { makeCacheKey } from './cache';
 import { AiError, type AnthropicParams } from './aiClient';
 import { normalizeWord, isSingleWord, type WordInfo } from '../shared/dictionary';
-import { numberDefinitions, resolveDefinitionRefs } from '../shared/definitionRefs';
+import { applyGrammarCodes, numberDefinitions, resolveDefinitionRefs } from '../shared/definitionRefs';
 import type {
   RequestMessage,
   ResponseMessage,
@@ -159,8 +159,9 @@ export async function handleRequest(
       user: prompt.user,
     });
     ensureCurrent();
-    // AI が選んだ定義の番号を Cambridge の原文に差し替えてから保存する（候補が無ければそのまま）。
-    const text = resolveDefinitionRefs(raw, candidates);
+    // AI が選んだ定義の番号を Cambridge の原文に、名詞・動詞のコード（C/U・I/T）を Cambridge の
+    // 文法コードに差し替えてから保存する（辞書に無ければそのまま）。
+    const text = applyGrammarCodes(resolveDefinitionRefs(raw, candidates), dictionary?.grammar);
     // 1単語の解説で辞書が時間切れ・失敗（undefined）だったときは保存しない。一時的な遅さで
     // Cambridge の原文の無い応答が永続キャッシュに残り続けるのを防ぐ。Cambridge に載っていない
     // 単語は WordInfo が返る（undefined ではない）ので、従来どおり保存する。

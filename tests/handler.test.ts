@@ -200,6 +200,23 @@ describe('handleRequest', () => {
     expect(stored).toBe(expected);
   });
 
+  it('名詞・動詞の品詞コードを Cambridge の文法コード（C/U・I/T）にしてから保存して返す', async () => {
+    let stored = '';
+    const res = await handleRequest(
+      { type: 'explainSelection', selection: 'water', context: 'Water the plants.' },
+      deps({
+        getWordInfo: async () => ({ ipa: null, audioUrl: null, pos: ['noun', 'verb'], grammar: { noun: 'U', verb: 'I/T' } }),
+        callAi: async () => 'N[C]: 水 | x\nV[T]: 水をやる | y\n説明: z',
+        setCached: async (_k: string, v: string) => {
+          stored = v;
+        },
+      }),
+    );
+    const expected = 'N[U]: 水 | x\nV[I/T]: 水をやる | y\n説明: z';
+    expect(res).toEqual({ ok: true, text: expected });
+    expect(stored).toBe(expected);
+  });
+
   it('Cambridge に載っていない単語（WordInfo は返る）の応答は従来どおり保存する', async () => {
     const setCached = vi.fn(async () => {});
     const res = await handleRequest(

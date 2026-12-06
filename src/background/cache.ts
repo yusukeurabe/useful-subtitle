@@ -16,7 +16,8 @@ const STORAGE_PREFIX = 'cache:';
  * 過去キャッシュは別キーに移るので破棄され、新プロンプトで再生成される。
  * （古いエントリは storage に残るが orphan として無視される。）
  */
-const EXPLANATION_PROMPT_VERSION = 'v7';
+// v8: 名詞・動詞のコード（C/U・I/T）を Cambridge の文法コードに差し替えるようにした。
+const EXPLANATION_PROMPT_VERSION = 'v8';
 
 /**
  * explainSentence プロンプトのバージョン。v1 は前後の字幕を渡す前の形式（バージョン欄なし）。

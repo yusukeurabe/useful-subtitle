@@ -6,6 +6,15 @@ export interface DefinitionGroup {
   defs: string[];
 }
 
+/**
+ * Cambridge の見出し語の文法コード（名詞の可算 C・不可算 U、動詞の自動詞 I・他動詞 T）。
+ * 両方あれば "C/U"・"I/T"。辞書にコードが無い品詞は省略。
+ */
+export interface GrammarCodes {
+  noun?: string;
+  verb?: string;
+}
+
 /** 辞書から得る単語情報（発音記号と音源URL、見出し語の品詞と定義）。 */
 export interface WordInfo {
   ipa: string | null;
@@ -14,6 +23,8 @@ export interface WordInfo {
   pos?: string[];
   /** Cambridge の見出し語の定義（品詞ごと）。取れなければ省略。 */
   definitions?: DefinitionGroup[];
+  /** Cambridge の見出し語の文法コード（C/U・I/T）。取れなければ省略。 */
+  grammar?: GrammarCodes;
 }
 
 /** 品詞が1つ以上あるときだけ pos を付ける（空配列は持たない）。 */
@@ -177,6 +188,49 @@ export function extractCambridgeDefinitions(html: string): DefinitionGroup[] {
   return groups;
 }
 
+/** 文法コードの span（"[ I or T ]"・"[ C usually singular ]" など。中身は </a> まで）。 */
+const GRAM_SPAN = /<span\s+class="gram\s+dgram"[^>]*>([\s\S]*?)<\/a>/gi;
+
+/**
+ * Cambridge 英英ページ HTML から見出し語の文法コードを品詞ごとにまとめる。
+ * 名詞は C（可算）・U（不可算）、動詞は I（自動詞）・T（他動詞）だけを見て、両方あれば "C/U"・"I/T"。
+ * 見出し（noun [ C or U ]）と語義ごと（[ T ]）のコードを合わせる。
+ * 対象は最初の辞書（Cambridge Advanced Learner's）だけ。ビジネス英語など後ろの辞書は
+ * 同じ語でも別の扱いをしていることがあるため。成句（phrase-block）と派生語（runon）のコードは除く。
+ */
+export function extractCambridgeGrammar(html: string): GrammarCodes {
+  if (!html) return {};
+  const first = html.indexOf('class="pr dictionary"');
+  const next = first >= 0 ? html.indexOf('class="pr dictionary"', first + 1) : -1;
+  const seg = first >= 0 ? html.slice(first, next > 0 ? next : html.length) : html;
+  const found = { noun: new Set<string>(), verb: new Set<string>() };
+  for (const m of seg.matchAll(GRAM_SPAN)) {
+    const header = seg.lastIndexOf('pos-header', m.index);
+    if (header < 0) continue;
+    const ph = seg.lastIndexOf('phrase-block', m.index);
+    if (ph > header && ph > seg.lastIndexOf('dsense', m.index)) continue;
+    const pos = headwordPos(seg.slice(header, m.index));
+    if (!pos) continue;
+    const codes = m[1].replace(/<[^>]*>/g, ' ').match(/[A-Za-z]+/g) ?? [];
+    for (const p of pos.split(', ')) {
+      if (p !== 'noun' && p !== 'verb') continue;
+      for (const c of codes) {
+        if ((p === 'noun' && (c === 'C' || c === 'U')) || (p === 'verb' && (c === 'I' || c === 'T'))) {
+          found[p].add(c);
+        }
+      }
+    }
+  }
+  const join = (set: Set<string>, order: string[]): string | undefined =>
+    set.size > 0 ? order.filter((c) => set.has(c)).join('/') : undefined;
+  const out: GrammarCodes = {};
+  const noun = join(found.noun, ['C', 'U']);
+  const verb = join(found.verb, ['I', 'T']);
+  if (noun) out.noun = noun;
+  if (verb) out.verb = verb;
+  return out;
+}
+
 /** pos-header から定義までの範囲で、見出し語の品詞を "adverb, adjective" の形で返す。派生語なら null。 */
 function headwordPos(segment: string): string | null {
   const spans = [...segment.matchAll(POS_SPAN)];
@@ -224,7 +278,11 @@ export function extractCambridgeWordInfo(html: string): WordInfo {
   try {
     const pos = extractCambridgePartsOfSpeech(html);
     const definitions = extractCambridgeDefinitions(html);
-    const extras = (info: WordInfo): WordInfo => withDefinitions(withPos(info, pos), definitions);
+    const grammar = extractCambridgeGrammar(html);
+    const extras = (info: WordInfo): WordInfo => {
+      const out = withDefinitions(withPos(info, pos), definitions);
+      return grammar.noun || grammar.verb ? { ...out, grammar } : out;
+    };
     const us = extractSpanContents(html, ['us', 'dpron-i']);
     if (!us) return extras({ ipa: null, audioUrl: null });
 
