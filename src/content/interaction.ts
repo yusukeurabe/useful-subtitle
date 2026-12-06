@@ -115,8 +115,8 @@ export async function runLookup(
   const res = await word;
   if (!overlay.isPopupCurrent(popupToken)) return;
   if (res.ok) {
-    const { senses, explanation } = parseExplanation(res.text);
-    overlay.setPopupMeaning(explanation, senses);
+    const { senses, explanation, verbBase } = parseExplanation(res.text);
+    overlay.setPopupMeaning(explanation, senses, verbBase);
   } else {
     login.showError(res, (error, action) => overlay.setPopupError(error, action));
   }

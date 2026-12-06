@@ -6,7 +6,8 @@ import {
 import type { NativeParams, NativeContext } from './nativeClient';
 import { makeCacheKey } from './cache';
 import { AiError, type AnthropicParams } from './aiClient';
-import { dictionaryHeadword, isSingleWord, type WordInfo } from '../shared/dictionary';
+import { dictionaryHeadword, isSingleWord, verbBaseCandidates, type DefinitionGroup, type WordInfo } from '../shared/dictionary';
+import { stripVerbBaseLine, verbBaseLine } from '../shared/explanation';
 import { applyGrammarCodes, numberDefinitions, resolveDefinitionRefs } from '../shared/definitionRefs';
 import type {
   RequestMessage,
@@ -51,6 +52,41 @@ async function lookupDictionary(deps: HandlerDeps, word: string): Promise<WordIn
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** 品詞が動詞か（"adverb" は含めない）。 */
+const isVerbPos = (pos: string): boolean => /\bverb\b/i.test(pos);
+
+/** 原形を引き直す候補の数の上限（soiled → soil のように最初の候補で当たることが多い）。 */
+const MAX_VERB_BASE_CANDIDATES = 3;
+
+/**
+ * soiled・tired のように活用形そのものが別の品詞の見出し語で、Cambridge が原形へ転送しない語の、
+ * 原形の動詞の辞書。文脈で動詞として使われたときに原形の動詞として解説させるために使う。
+ * 引いた語の辞書に動詞があるか、すでに原形のページへ転送されていれば引かない。
+ */
+async function lookupVerbBase(
+  deps: HandlerDeps,
+  word: string,
+  dictionary: WordInfo,
+): Promise<{ word: string; info: WordInfo } | undefined> {
+  if (dictionary.headword || dictionary.pos?.some(isVerbPos)) return undefined;
+  const candidates = verbBaseCandidates(word).slice(0, MAX_VERB_BASE_CANDIDATES);
+  if (candidates.length === 0) return undefined;
+  const found = await Promise.all(candidates.map((c) => lookupDictionary(deps, c)));
+  for (let i = 0; i < candidates.length; i++) {
+    const info = found[i];
+    const base = info?.headword ?? candidates[i];
+    if (info?.pos?.some(isVerbPos) && base !== word) return { word: base, info };
+  }
+  return undefined;
+}
+
+/** 原形の動詞の定義だけを、品詞に原形を添えて取り出す（"verb (soil)"）。 */
+function verbBaseDefinitions(base: { word: string; info: WordInfo }): DefinitionGroup[] {
+  return (base.info.definitions ?? [])
+    .filter((g) => isVerbPos(g.pos))
+    .map((g) => ({ pos: `verb (${base.word})`, defs: g.defs }));
 }
 
 /**
@@ -146,14 +182,27 @@ export async function handleRequest(
     const needsDictionary = req.type === 'explainSelection' && isSingleWord(req.selection);
     const dictionary = needsDictionary ? await lookupDictionary(deps, dictionaryHeadword(req.selection)) : undefined;
     ensureCurrent();
-    const candidates = numberDefinitions(dictionary?.definitions);
+    const verbBase =
+      req.type === 'explainSelection' && dictionary
+        ? await lookupVerbBase(deps, dictionaryHeadword(req.selection), dictionary)
+        : undefined;
+    ensureCurrent();
+    const candidates = numberDefinitions([
+      ...(dictionary?.definitions ?? []),
+      ...(verbBase ? verbBaseDefinitions(verbBase) : []),
+    ]);
+    // 名詞・動詞の文法コードは、引いた語に動詞のコードが無ければ原形の動詞のものを使う。
+    const grammar =
+      verbBase?.info.grammar?.verb && !dictionary?.grammar?.verb
+        ? { ...dictionary?.grammar, verb: verbBase.info.grammar.verb }
+        : dictionary?.grammar;
 
     const prompt =
       req.type === 'translateLine'
         ? buildTranslationPrompt(req.text)
         : req.type === 'explainSentence'
           ? buildSentenceMeaningPrompt(req.text, settings.explanationLanguage, req)
-          : buildExplanationPrompt(req.selection, req.context, settings.explanationLanguage, req, dictionary?.pos, candidates);
+          : buildExplanationPrompt(req.selection, req.context, settings.explanationLanguage, req, dictionary?.pos, candidates, verbBase?.word);
 
     const raw = await call({
       model: settings.model,
@@ -163,7 +212,9 @@ export async function handleRequest(
     ensureCurrent();
     // AI が選んだ定義の番号を Cambridge の原文に、名詞・動詞のコード（C/U・I/T）を Cambridge の
     // 文法コードに差し替えてから保存する（辞書に無ければそのまま）。
-    const text = applyGrammarCodes(resolveDefinitionRefs(raw, candidates), dictionary?.grammar);
+    // 「原形: soil」の行は、渡した原形と一致するときだけ先頭に整えて残す（content がリンク先に使う）。
+    const { text: body, verbBase: chosen } = stripVerbBaseLine(applyGrammarCodes(resolveDefinitionRefs(raw, candidates), grammar));
+    const text = verbBase && chosen === verbBase.word ? `${verbBaseLine(verbBase.word)}\n${body}` : body;
     // 1単語の解説で辞書が時間切れ・失敗（undefined）だったときは保存しない。一時的な遅さで
     // Cambridge の原文の無い応答が永続キャッシュに残り続けるのを防ぐ。Cambridge に載っていない
     // 単語は WordInfo が返る（undefined ではない）ので、従来どおり保存する。

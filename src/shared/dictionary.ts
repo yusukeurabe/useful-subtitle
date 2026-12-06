@@ -147,6 +147,15 @@ export function inflectionBaseCandidates(word: string): string[] {
   return out;
 }
 
+/**
+ * 動詞の活用形（-s・-es・-ies・-ed・-ied・-ing）に見える語の、原形の候補（soiled → soil）。
+ * soiled・tired のように活用形そのものが形容詞の見出し語になっていると、Cambridge は原形へ転送しない。
+ * 文脈で動詞として使われたときに原形の動詞を引けるよう使う。-er・-est（比較級）は動詞ではないので外す。
+ */
+export function verbBaseCandidates(word: string): string[] {
+  return /(?:s|ed|ing)$/.test(word.toLowerCase()) ? inflectionBaseCandidates(word) : [];
+}
+
 /** 綴り違い（realise / realize、colour / color）。長さがほぼ同じで、末尾2文字以内の違いだけ。 */
 function isSpellingVariant(a: string, b: string): boolean {
   if (Math.min(a.length, b.length) < 4 || Math.abs(a.length - b.length) > 1) return false;

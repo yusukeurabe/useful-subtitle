@@ -332,6 +332,19 @@ describe('createOverlay — Cambridge へのリンク', () => {
     expect(link().href).toBe(cambridgeUrl('strip'));
   });
 
+  it('解説が原形の動詞（soiled → soil）で書かれたらリンクを原形のページへ向け、後から届く発音で戻さない', () => {
+    overlay = createOverlay(noopCallbacks(), { bottomPercent: 10, onBottomChange: () => {} });
+    overlay.openPopup(new DOMRect(100, 100, 50, 20), 'soiled');
+    const link = () => shadow().querySelector<HTMLAnchorElement>('.act-link')!;
+    overlay.setPopupMeaning('soil の過去形。', [{ pos: 'V[T]', gloss: '汚す' }], 'soil');
+    expect(link().href).toBe(cambridgeUrl('soil'));
+    overlay.setPopupWordInfo('sɔɪld', 'https://x/soiled.mp3', 'soiled-x');
+    expect(link().href).toBe(cambridgeUrl('soil'));
+    overlay.openPopup(new DOMRect(100, 100, 50, 20), 'strips');
+    overlay.setPopupWordInfo('strɪp', 'https://x/strip.mp3', 'strip');
+    expect(link().href).toBe(cambridgeUrl('strip'));
+  });
+
   it('見出し語が付かなければリンクは選択語のまま', () => {
     overlay = createOverlay(noopCallbacks(), { bottomPercent: 10, onBottomChange: () => {} });
     overlay.openPopup(new DOMRect(100, 100, 50, 20), 'staircase');

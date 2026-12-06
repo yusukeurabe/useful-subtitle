@@ -35,7 +35,7 @@ export interface TranscriptWordInfo {
 
 /** ホバーで取得する単語の意味（成功＝品詞別訳＋解説／失敗＝メッセージ）。 */
 export type TranscriptWordMeaning =
-  | { ok: true; senses: WordSense[]; explanation: string }
+  | { ok: true; senses: WordSense[]; explanation: string; verbBase?: string }
   | { ok: false; error: string };
 
 export interface TranscriptPanelCallbacks {
@@ -812,8 +812,10 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
       link.className = 'hp-link';
       link.textContent = 'Cambridge ↗';
       link.title = 'Cambridge 英英辞典で開く';
-      // Cambridge は strips を median へ転送するなど別の語へ飛ばすことがあるので、辞書を引けた見出し語を優先する。
-      link.href = cambridgeUrl(info?.headword ?? word);
+      // 文脈で動詞の活用形（soiled → soil）として解説したときは原形の動詞のページへ。
+      // Cambridge は strips を median へ転送するなど別の語へ飛ばすことがあるので、次に辞書を引けた見出し語を優先する。
+      const verbBase = wordRes?.ok ? wordRes.verbBase : undefined;
+      link.href = cambridgeUrl(verbBase ?? info?.headword ?? word);
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
       // 行クリック（シーク）などに伝わらないよう止める。既定動作（新しいタブ）は残す。

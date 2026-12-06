@@ -2,6 +2,19 @@ import { describe, it, expect } from 'vitest';
 import { parseExplanation, parseSentenceMeaning } from '../src/shared/explanation';
 
 describe('parseExplanation', () => {
+  it('「原形: soil」の行を読み取り、品詞行・説明からは除く', () => {
+    const r = parseExplanation('原形: soil\nV[T]: 汚す | to make something dirty\n説明: soil の過去形。');
+    expect(r.verbBase).toBe('soil');
+    expect(r.senses).toEqual([{ pos: 'V[T]', gloss: '汚す', definition: 'to make something dirty' }]);
+    expect(r.explanation).toBe('soil の過去形。');
+  });
+
+  it('説明の中の「原形:」は読まず、原形の行が無ければ verbBase を付けない', () => {
+    const r = parseExplanation('Adj.: 汚れた\n説明: ここは形容詞。\n原形: soil');
+    expect(r.verbBase).toBeUndefined();
+    expect(r.explanation).toBe('ここは形容詞。\n原形: soil');
+  });
+
   it('parses per-POS lines into senses with explanation', () => {
     const r = parseExplanation('V[I/T]: 走る・運営する\nN[C]: 走ること・得点\n説明: 文脈ではこう。');
     expect(r.senses).toEqual([

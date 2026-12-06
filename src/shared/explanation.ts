@@ -14,6 +14,40 @@ export interface ParsedExplanation {
   senses: WordSense[];
   /** 文脈に沿った説明文。 */
   explanation: string;
+  /**
+   * 文脈で動詞の活用形として使われていたときの原形（soiled → soil）。
+   * 品詞行はこの動詞について書かれており、Cambridge へのリンクもこの語のページに向ける。
+   */
+  verbBase?: string;
+}
+
+/** 「原形: soil」の行（AI が返す・キャッシュに残す形）。 */
+const VERB_BASE_LINE = /^\s*(?:[-・•]\s*|\*\s+)?\**原形\**\s*[:：]\s*\**\s*([A-Za-z][A-Za-z'’-]*)\s*\**\s*$/;
+
+/** 原形の行を書く（キャッシュに残す正規の形）。 */
+export function verbBaseLine(word: string): string {
+  return `原形: ${word}`;
+}
+
+/**
+ * 説明行より前にある「原形: soil」の行を取り除き、その語を返す（小文字）。
+ * 説明行以降は本文なので触らない。行が無ければ text はそのまま。
+ */
+export function stripVerbBaseLine(raw: string): { text: string; verbBase?: string } {
+  const lines = (raw ?? '').split('\n');
+  let verbBase: string | undefined;
+  const kept: string[] = [];
+  let inExplanation = false;
+  for (const line of lines) {
+    if (!inExplanation && EXPL_LABEL.test(line)) inExplanation = true;
+    const m = inExplanation ? null : line.match(VERB_BASE_LINE);
+    if (m) {
+      verbBase ??= m[1].replace(/’/g, "'").toLowerCase();
+      continue;
+    }
+    kept.push(line);
+  }
+  return verbBase ? { text: kept.join('\n'), verbBase } : { text: raw };
 }
 
 /**
@@ -134,7 +168,12 @@ function splitGlossAndDefinition(raw: string): { gloss: string; definition?: str
  * - "説明:" 以降を explanation に。ラベルが一切無ければ全文を explanation とし、安全に劣化する。
  */
 export function parseExplanation(raw: string): ParsedExplanation {
-  const text = (raw ?? '').trim();
+  const { text: body, verbBase } = stripVerbBaseLine((raw ?? '').trim());
+  const parsed = parseExplanationBody(body.trim());
+  return verbBase ? { ...parsed, verbBase } : parsed;
+}
+
+function parseExplanationBody(text: string): ParsedExplanation {
   if (!text) return { senses: [], explanation: '' };
 
   const lines = text.split('\n');

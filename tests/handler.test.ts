@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { handleRequest, type HandlerDeps } from '../src/background/handler';
 import { AiError, callAnthropic, type AnthropicParams } from '../src/background/aiClient';
 import { DEFAULT_SETTINGS } from '../src/shared/settings';
+import type { WordInfo } from '../src/shared/dictionary';
 
 function deps(overrides: Partial<HandlerDeps> = {}): HandlerDeps {
   return {
@@ -128,6 +129,83 @@ describe('handleRequest', () => {
     );
     expect(looked).toEqual(['incremental']);
     expect(system).toContain('辞書に載っている品詞: adjective');
+  });
+
+  it('soiled のように活用形が形容詞の見出し語なら、原形の動詞 soil の辞書も渡し、原形の行を残す', async () => {
+    let system = '';
+    const looked: string[] = [];
+    const res = await handleRequest(
+      { type: 'explainSelection', selection: 'soiled', context: 'The baby soiled his diaper.' },
+      deps({
+        getWordInfo: async (w: string) => {
+          looked.push(w);
+          if (w === 'soiled') {
+            return { ipa: null, audioUrl: null, pos: ['adjective'], definitions: [{ pos: 'adjective', defs: ['dirty'] }] };
+          }
+          if (w === 'soil') {
+            return {
+              ipa: null,
+              audioUrl: null,
+              pos: ['noun', 'verb'],
+              definitions: [
+                { pos: 'noun', defs: ['the material on the surface of the ground'] },
+                { pos: 'verb', defs: ['to make something dirty'] },
+              ],
+              grammar: { noun: 'C/U', verb: 'T' },
+            };
+          }
+          return { ipa: null, audioUrl: null };
+        },
+        callAi: async (p: AnthropicParams) => {
+          system = p.system;
+          return '原形: soil\nV[I/T]: 汚す | [2]\n説明: soil の過去形。';
+        },
+      }),
+    );
+    expect(looked).toContain('soil');
+    expect(system).toContain('動詞 "soil" の活用形');
+    expect(system).toContain('[2] (verb (soil)) to make something dirty');
+    expect(system).not.toContain('the material on the surface of the ground');
+    expect(res).toEqual({ ok: true, text: '原形: soil\nV[T]: 汚す | to make something dirty\n説明: soil の過去形。' });
+  });
+
+  it('形容詞として書かれた応答や、渡していない原形の行は残さない', async () => {
+    const getWordInfo = async (w: string) =>
+      w === 'soil'
+        ? { ipa: null, audioUrl: null, pos: ['verb'] }
+        : { ipa: null, audioUrl: null, pos: ['adjective'] };
+    const res = await handleRequest(
+      { type: 'explainSelection', selection: 'soiled', context: 'soiled clothes' },
+      deps({ getWordInfo, callAi: async () => '原形: dirt\nAdj.: 汚れた\n説明: 形容詞。' }),
+    );
+    expect(res).toEqual({ ok: true, text: 'Adj.: 汚れた\n説明: 形容詞。' });
+  });
+
+  it('引いた語に動詞がある・原形へ転送済み・活用形に見えない語では原形を引き直さない', async () => {
+    const cases: [string, WordInfo][] = [
+      ['walked', { ipa: null, audioUrl: null, pos: ['verb'] }],
+      ['stopped', { ipa: null, audioUrl: null, pos: ['verb'], headword: 'stop' }],
+      ['dirty', { ipa: null, audioUrl: null, pos: ['adjective'] }],
+    ];
+    for (const [selection, info] of cases) {
+      const looked: string[] = [];
+      let system = '';
+      await handleRequest(
+        { type: 'explainSelection', selection, context: 'x' },
+        deps({
+          getWordInfo: async (w: string) => {
+            looked.push(w);
+            return info;
+          },
+          callAi: async (p: AnthropicParams) => {
+            system = p.system;
+            return 'ok';
+          },
+        }),
+      );
+      expect(looked).toEqual([selection]);
+      expect(system).not.toContain('の活用形');
+    }
   });
 
   it('キャッシュがあれば辞書を引かない・フレーズでは辞書を引かない', async () => {
