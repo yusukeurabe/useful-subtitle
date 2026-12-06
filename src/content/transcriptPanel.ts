@@ -29,6 +29,8 @@ export type TranscriptMeaning =
 export interface TranscriptWordInfo {
   ipa: string | null;
   audioUrl: string | null;
+  /** Cambridge で引いた見出し語が単語と違うとき（strips → strip）。リンクをその語のページに向ける。 */
+  headword?: string;
 }
 
 /** ホバーで取得する単語の意味（成功＝品詞別訳＋解説／失敗＝メッセージ）。 */
@@ -810,7 +812,8 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
       link.className = 'hp-link';
       link.textContent = 'Cambridge ↗';
       link.title = 'Cambridge 英英辞典で開く';
-      link.href = cambridgeUrl(word);
+      // Cambridge は strips を median へ転送するなど別の語へ飛ばすことがあるので、辞書を引けた見出し語を優先する。
+      link.href = cambridgeUrl(info?.headword ?? word);
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
       // 行クリック（シーク）などに伝わらないよう止める。既定動作（新しいタブ）は残す。

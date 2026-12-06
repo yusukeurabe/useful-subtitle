@@ -104,6 +104,8 @@ export interface WordInfoResponse {
   kind: 'word';
   ipa: string | null;
   audioUrl: string | null;
+  /** 引いた語と違う Cambridge の見出し語のページを使ったときの見出し語（strips → strip）。リンク先に使う。 */
+  headword?: string;
 }
 /** playAudio の応答。played:true=offscreen でネイティブ音源を再生開始。 */
 export interface AudioResponse {

@@ -66,7 +66,8 @@ export interface Overlay {
   isPopupCurrent(token: number): boolean;
   setPopupMeaning(explanation: string, senses: WordSense[]): void;
   setPopupError(message: string, action?: PopupAction): void;
-  setPopupWordInfo(ipa: string | null, audioUrl: string | null): void;
+  /** headword は Cambridge で引いた見出し語が選択語と違うとき（strips → strip）。リンクをその語のページに向ける。 */
+  setPopupWordInfo(ipa: string | null, audioUrl: string | null, headword?: string): void;
   /** ポップアップ下段（字幕一文の和訳＋解説）を描画する。呼ぶまでは下段を出さない。 */
   setPopupSentence(meaning: PopupSentenceMeaning): void;
   hidePopup(): void;
@@ -453,6 +454,7 @@ export function createOverlay(callbacks: OverlayCallbacks, options: OverlayOptio
   let popupGeneration = 0;
   let popupBody: HTMLDivElement | null = null;
   let popupIpa: HTMLSpanElement | null = null;
+  let popupLink: HTMLAnchorElement | null = null;
   let popupSenses: HTMLDivElement | null = null;
   let popupSentence: HTMLDivElement | null = null;
   let popupAnchor: DOMRect | null = null;
@@ -802,6 +804,7 @@ export function createOverlay(callbacks: OverlayCallbacks, options: OverlayOptio
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
     head.appendChild(link);
+    popupLink = link;
 
     p.appendChild(head);
 
@@ -877,8 +880,10 @@ export function createOverlay(callbacks: OverlayCallbacks, options: OverlayOptio
     if (popupAnchor) positionPopup(popupAnchor);
   }
 
-  function setPopupWordInfo(ipa: string | null, audioUrl: string | null): void {
+  function setPopupWordInfo(ipa: string | null, audioUrl: string | null, headword?: string): void {
     popupAudioUrl = audioUrl;
+    // Cambridge は strips を median へ転送するなど別の語へ飛ばすことがあるので、辞書を引けた見出し語のページへ向ける。
+    if (headword && popupLink) popupLink.href = cambridgeUrl(headword);
     if (!popupIpa) return;
     const display = ipa ? formatIpaForDisplay(ipa) : '';
     if (display) {

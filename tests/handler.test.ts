@@ -259,6 +259,17 @@ describe('handleRequest', () => {
     });
   });
 
+  it('lookupWord は Cambridge で引いた見出し語が違えば headword として返す（strips → strip）', async () => {
+    const res = await handleRequest(
+      { type: 'lookupWord', text: 'strips' },
+      deps({
+        getSettings: async () => DEFAULT_SETTINGS,
+        getWordInfo: async () => ({ ipa: 'strɪp', audioUrl: 'https://x/strip.mp3', headword: 'strip' }),
+      }),
+    );
+    expect(res).toEqual({ ok: true, kind: 'word', ipa: 'strɪp', audioUrl: 'https://x/strip.mp3', headword: 'strip' });
+  });
+
   it('lookupWord returns nulls for a phrase without calling getWordInfo', async () => {
     let called = false;
     const res = await handleRequest(

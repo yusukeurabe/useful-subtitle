@@ -12,13 +12,23 @@ let pendingLookup: { selection: string; audioUrl: Promise<string | null> } | nul
  * 単語の辞書情報（IPA＋音源URL）を取得する。フレーズ・失敗時は {null,null}。
  * 進行中の取得として記録し、🔊 が取得完了前に押されても waitForAudioUrl で待てるようにする。
  */
-export function fetchWordInfo(selection: string): Promise<{ ipa: string | null; audioUrl: string | null }> {
+/** 単語の辞書情報。headword は Cambridge で引いた見出し語が選択語と違うとき（strips → strip）だけ付く。 */
+export interface FetchedWordInfo {
+  ipa: string | null;
+  audioUrl: string | null;
+  headword?: string;
+}
+
+export function fetchWordInfo(selection: string): Promise<FetchedWordInfo> {
   if (!isSingleWord(selection)) {
     pendingLookup = null;
     return Promise.resolve({ ipa: null, audioUrl: null });
   }
   const info = sendRequest({ type: 'lookupWord', text: selection }).then(
-    (r) => (r.ok && r.kind === 'word' ? { ipa: r.ipa, audioUrl: r.audioUrl } : { ipa: null, audioUrl: null }),
+    (r): FetchedWordInfo => {
+      if (!(r.ok && r.kind === 'word')) return { ipa: null, audioUrl: null };
+      return r.headword ? { ipa: r.ipa, audioUrl: r.audioUrl, headword: r.headword } : { ipa: r.ipa, audioUrl: r.audioUrl };
+    },
     () => ({ ipa: null, audioUrl: null }),
   );
   pendingLookup = { selection, audioUrl: info.then((i) => i.audioUrl) };
@@ -33,7 +43,7 @@ export async function loadWordInfo(overlay: Overlay, selection: string, popupTok
   if (!overlay.isPopupCurrent(popupToken)) return;
   const info = await fetchWordInfo(selection);
   if (!overlay.isPopupCurrent(popupToken)) return;
-  overlay.setPopupWordInfo(info.ipa, info.audioUrl);
+  overlay.setPopupWordInfo(info.ipa, info.audioUrl, info.headword);
 }
 
 /**

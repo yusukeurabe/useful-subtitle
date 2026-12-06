@@ -150,4 +150,44 @@ describe('createWordInfoFetcher', () => {
     expect((await get('run')).definitions).toEqual([{ pos: 'verb', defs: ['to move fast'] }]);
     expect(f).toHaveBeenCalledTimes(calls);
   });
+
+  describe('Cambridge が別の語のページへ転送したとき', () => {
+    const page = (word: string, ipa: string) =>
+      `<div class="pos-header dpos-h"><span class="hw dhw">${word}</span><span class="pos dpos">noun</span></div>` +
+      `<span class="us dpron-i"><audio><source type="audio/mpeg" src="/media/english/us_pron/${word}.mp3"/></audio>` +
+      `<span class="pron dpron">/<span class="ipa dipa">${ipa}</span>/</span></span>`;
+    // 転送後の URL を持つ応答（fetch は転送を自動でたどり、Response.url が転送先になる）。
+    const redirected = (body: string, url: string): Response => ({ ...response(body), url }) as Response;
+    const CAM = 'https://dictionary.cambridge.org/dictionary/english/';
+
+    it('strips → median のような無関係な転送は使わず、原形 strip のページを引き直す', async () => {
+      const f = vi.fn(async (url: string) => {
+        if (url === `${CAM}strips`) return redirected(page('median', 'ˈmiː.di.ən'), `${CAM}median?q=strips`);
+        if (url === `${CAM}strip`) return redirected(page('strip', 'strɪp'), `${CAM}strip`);
+        return response('', false);
+      });
+      const info = await createWordInfoFetcher(f)('strips');
+      expect(info.ipa).toBe('strɪp');
+      expect(info.audioUrl).toBe('https://dictionary.cambridge.org/media/english/us_pron/strip.mp3');
+      expect(info.headword).toBe('strip');
+    });
+
+    it('原形も見つからなければ転送先の情報は使わず、予備APIに任せる', async () => {
+      const f = vi.fn(async (url: string) => {
+        if (url.startsWith(CAM)) return redirected(page('median', 'ˈmiː.di.ən'), `${CAM}median?q=strips`);
+        return response(DICT_API_JSON);
+      });
+      const info = await createWordInfoFetcher(f)('strips');
+      expect(info.audioUrl).toBe('https://api.dictionaryapi.dev/media/pronunciations/en/run-us.mp3');
+      expect(info.headword).toBeUndefined();
+    });
+
+    it('cats → cat のような規則変化の原形への転送はそのまま使い、見出し語を返す', async () => {
+      const f = vi.fn(async () => redirected(page('cat', 'kæt'), `${CAM}cat?q=cats`));
+      const info = await createWordInfoFetcher(f)('cats');
+      expect(info.ipa).toBe('kæt');
+      expect(info.headword).toBe('cat');
+      expect(f).toHaveBeenCalledTimes(1);
+    });
+  });
 });

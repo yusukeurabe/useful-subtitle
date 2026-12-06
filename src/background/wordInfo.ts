@@ -1,6 +1,9 @@
 import {
   extractWordInfo,
   extractCambridgeWordInfo,
+  cambridgeRedirectTarget,
+  inflectionBaseCandidates,
+  isRelatedHeadword,
   CAMBRIDGE_BASE,
   type WordInfo,
 } from '../shared/dictionary';
@@ -26,14 +29,36 @@ type FetchFn = (url: string) => Promise<Response>;
 export function createWordInfoFetcher(fetchFn: FetchFn): (word: string) => Promise<WordInfo> {
   const cache = new Map<string, WordInfo>();
 
-  async function tryCambridge(word: string): Promise<WordInfo> {
+  /** Cambridge のページを取る。転送されたら転送先の見出し語も返す（無ければ引いた語）。 */
+  async function fetchCambridge(word: string): Promise<{ target: string; html: string } | null> {
     try {
       const res = await fetchFn(`${CAMBRIDGE_BASE}/dictionary/english/${encodeURIComponent(word)}`);
-      if (!res.ok) return EMPTY;
-      return extractCambridgeWordInfo(await res.text());
+      if (!res.ok) return null;
+      return { target: cambridgeRedirectTarget(res.url) ?? word, html: await res.text() };
     } catch {
-      return EMPTY;
+      return null;
     }
+  }
+
+  function fromPage(word: string, page: { target: string; html: string }): WordInfo {
+    const info = extractCambridgeWordInfo(page.html);
+    return page.target === word ? info : { ...info, headword: page.target };
+  }
+
+  /** 原形の候補を引き直す回数の上限（strips → strip のように最初の候補で当たることが多い）。 */
+  const MAX_BASE_RETRIES = 3;
+
+  async function tryCambridge(word: string): Promise<WordInfo> {
+    const page = await fetchCambridge(word);
+    if (!page) return EMPTY;
+    if (isRelatedHeadword(word, page.target)) return fromPage(word, page);
+    // Cambridge は strips を median へ転送するなど、別の語のページへ飛ばすことがある。
+    // その発音・定義は使わず、規則変化の語尾を外した原形のページを引き直す。
+    for (const base of inflectionBaseCandidates(word).slice(0, MAX_BASE_RETRIES)) {
+      const retry = await fetchCambridge(base);
+      if (retry && isRelatedHeadword(word, retry.target)) return fromPage(word, retry);
+    }
+    return EMPTY;
   }
 
   async function tryDictionaryApi(word: string): Promise<WordInfo> {
@@ -57,6 +82,7 @@ export function createWordInfoFetcher(fetchFn: FetchFn): (word: string) => Promi
     // 定義の原文は Cambridge だけから取る（予備APIの定義は使わない）。
     if (cam.definitions) info.definitions = cam.definitions;
     if (cam.grammar) info.grammar = cam.grammar;
+    if (cam.headword) info.headword = cam.headword;
     return info;
   }
 
@@ -86,6 +112,7 @@ export function createWordInfoFetcher(fetchFn: FetchFn): (word: string) => Promi
     if (info.pos) result.pos = info.pos;
     if (info.definitions) result.definitions = info.definitions;
     if (info.grammar) result.grammar = info.grammar;
+    if (info.headword) result.headword = info.headword;
     return result;
   };
 }
