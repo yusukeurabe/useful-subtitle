@@ -2,6 +2,9 @@ import { describe, it, expect } from 'vitest';
 import {
   normalizeWord,
   dictionaryHeadword,
+  cambridgeRedirectTarget,
+  isRelatedHeadword,
+  inflectionBaseCandidates,
   isSingleWord,
   cambridgeUrl,
   extractWordInfo,
@@ -478,3 +481,55 @@ describe('extractCambridgeGrammar', () => {
     expect(extractCambridgeWordInfo(head('then', 'adverb'))).not.toHaveProperty('grammar');
   });
 });
+
+describe('cambridgeRedirectTarget', () => {
+  it('転送後の URL から見出し語を取り出す', () => {
+    expect(cambridgeRedirectTarget('https://dictionary.cambridge.org/dictionary/english/median?q=strips')).toBe('median');
+    expect(cambridgeRedirectTarget('https://dictionary.cambridge.org/us/dictionary/english/median-strip')).toBe('median-strip');
+  });
+  it('URL が無い・辞書ページでなければ null', () => {
+    expect(cambridgeRedirectTarget('')).toBeNull();
+    expect(cambridgeRedirectTarget(undefined)).toBeNull();
+    expect(cambridgeRedirectTarget('https://dictionary.cambridge.org/us/search/')).toBeNull();
+  });
+});
+
+describe('isRelatedHeadword', () => {
+  it.each([
+    ['strip', 'strip'],
+    ['cats', 'cat'],
+    ['boxes', 'box'],
+    ['tries', 'try'],
+    ['happier', 'happy'],
+    ['makes', 'make'],
+    ['hopes', 'hope'],
+    ['stopping', 'stop'],
+    ['making', 'make'],
+    ['colours', 'colour'],
+    ['realise', 'realize'],
+  ])('%s → %s は同じ語として扱う', (word, target) => {
+    expect(isRelatedHeadword(word, target)).toBe(true);
+  });
+  it.each([
+    ['strips', 'median'],
+    ['strips', 'medium'],
+    ['cat', 'dog'],
+  ])('%s → %s は別の語', (word, target) => {
+    expect(isRelatedHeadword(word, target)).toBe(false);
+  });
+});
+
+describe('inflectionBaseCandidates', () => {
+  it('規則変化の語尾を外した原形の候補を返す', () => {
+    expect(inflectionBaseCandidates('strips')).toContain('strip');
+    expect(inflectionBaseCandidates('boxes')).toContain('box');
+    expect(inflectionBaseCandidates('tries')).toContain('try');
+    expect(inflectionBaseCandidates('stopped')).toContain('stop');
+    expect(inflectionBaseCandidates('making')).toContain('make');
+  });
+  it('候補に元の語は含めず、変化形でなければ空', () => {
+    expect(inflectionBaseCandidates('strips')).not.toContain('strips');
+    expect(inflectionBaseCandidates('median')).toEqual([]);
+  });
+});
+

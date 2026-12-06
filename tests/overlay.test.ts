@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { cambridgeUrl } from '../src/shared/dictionary';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { createOverlay, type Overlay, type OverlayCallbacks } from '../src/content/overlay';
 import { tokenizeLine } from '../src/shared/tokenize';
@@ -312,6 +313,30 @@ describe('createOverlay — ポップアップの発音ボタン', () => {
     expect(btn.getAttribute('aria-label')).toBe('発音を再生');
     btn.click();
     expect(plays).toEqual([['staircase', 'https://x/staircase.mp3']]);
+  });
+});
+
+describe('createOverlay — Cambridge へのリンク', () => {
+  let overlay: Overlay | null = null;
+  afterEach(() => {
+    overlay?.destroy();
+    overlay = null;
+  });
+
+  it('辞書を引けた見出し語が選択語と違えば（strips → strip）、リンクをその語のページに向け直す', () => {
+    overlay = createOverlay(noopCallbacks(), { bottomPercent: 10, onBottomChange: () => {} });
+    overlay.openPopup(new DOMRect(100, 100, 50, 20), 'strips');
+    const link = () => shadow().querySelector<HTMLAnchorElement>('.act-link')!;
+    expect(link().href).toBe(cambridgeUrl('strips'));
+    overlay.setPopupWordInfo('strɪp', 'https://x/strip.mp3', 'strip');
+    expect(link().href).toBe(cambridgeUrl('strip'));
+  });
+
+  it('見出し語が付かなければリンクは選択語のまま', () => {
+    overlay = createOverlay(noopCallbacks(), { bottomPercent: 10, onBottomChange: () => {} });
+    overlay.openPopup(new DOMRect(100, 100, 50, 20), 'staircase');
+    overlay.setPopupWordInfo('ˈster.keɪs', 'https://x/staircase.mp3');
+    expect(shadow().querySelector<HTMLAnchorElement>('.act-link')!.href).toBe(cambridgeUrl('staircase'));
   });
 });
 

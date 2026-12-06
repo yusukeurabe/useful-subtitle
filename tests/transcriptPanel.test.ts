@@ -524,6 +524,20 @@ describe('createTranscriptPanel — 単語ホバーで2段ポップアップ（�
     expect(link!.rel).toBe('noopener noreferrer');
   });
 
+  it('発音情報で見出し語が返れば（strips → strip）、Cambridge のリンクをその語のページに向ける', async () => {
+    panel = createTranscriptPanel({
+      onSeek: () => {},
+      onExplainWord: async () => ({ ok: true, senses: [], explanation: '' }),
+      onLookupWordInfo: async () => ({ ipa: 'strɪp', audioUrl: 'https://x/strip.mp3', headword: 'strip' }),
+    });
+    panel.append({ id: 1, english: 'Follow the strips back.', videoTime: 1 });
+    wordsOf(rowsOf()[0])[2].dispatchEvent(new Event('mouseenter'));
+    await vi.advanceTimersByTimeAsync(500);
+
+    const link = popup()!.querySelector<HTMLAnchorElement>('.hp-word-line a.hp-link');
+    expect(link!.href).toBe(cambridgeUrl('strip'));
+  });
+
   it('発音情報の取得前でも 🔊 は出ていて、押すと音源 null で再生を依頼する', async () => {
     const plays: Array<[string, string | null]> = [];
     panel = createTranscriptPanel({

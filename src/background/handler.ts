@@ -69,7 +69,9 @@ export async function handleRequest(
     }
     try {
       const info = await deps.getWordInfo(dictionaryHeadword(req.text));
-      return { ok: true, kind: 'word', ipa: info.ipa, audioUrl: info.audioUrl };
+      const res: WordInfoResponse = { ok: true, kind: 'word', ipa: info.ipa, audioUrl: info.audioUrl };
+      if (info.headword) res.headword = info.headword;
+      return res;
     } catch {
       return { ok: true, kind: 'word', ipa: null, audioUrl: null };
     }

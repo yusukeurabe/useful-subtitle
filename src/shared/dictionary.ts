@@ -25,6 +25,11 @@ export interface WordInfo {
   definitions?: DefinitionGroup[];
   /** Cambridge の見出し語の文法コード（C/U・I/T）。取れなければ省略。 */
   grammar?: GrammarCodes;
+  /**
+   * 引いた語と違う Cambridge の見出し語のページを使ったときの見出し語（strips → strip、cats → cat）。
+   * Cambridge へのリンクをこの語のページに向けるため。引いた語のページをそのまま使えたときは省略。
+   */
+  headword?: string;
 }
 
 /** 品詞が1つ以上あるときだけ pos を付ける（空配列は持たない）。 */
@@ -87,6 +92,80 @@ export function cambridgeUrl(selection: string): string {
     return `${CAMBRIDGE_BASE}/us/dictionary/english/${encodeURIComponent(dictionaryHeadword(norm))}`;
   }
   return `${CAMBRIDGE_BASE}/us/search/direct/?datasetsearch=english&q=${encodeURIComponent(norm)}`;
+}
+
+/**
+ * Cambridge が転送した先の URL（Response.url）から見出し語を取り出す。辞書ページでなければ null。
+ * Cambridge は変化形を原形のページへ転送する（cats → /dictionary/english/cat?q=cats）。
+ */
+export function cambridgeRedirectTarget(url: string | undefined): string | null {
+  const m = /\/dictionary\/english\/([^/?#]+)/.exec(url ?? '');
+  if (!m) return null;
+  try {
+    return decodeURIComponent(m[1]).toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 規則変化の語尾（-s・-es・-ies・-ed・-ing・-er・-est）を外した原形の候補（元の語は含めない）。
+ * strips → strip、tries → try、stopped → stop、making → make など。辞書に無い候補も混ざる。
+ */
+export function inflectionBaseCandidates(word: string): string[] {
+  const w = word.toLowerCase();
+  const out: string[] = [];
+  const add = (stem: string, suffix = ''): void => {
+    if (stem.length < 2) return;
+    const base = stem + suffix;
+    if (base !== w && !out.includes(base)) out.push(base);
+  };
+  // stopped → stopp → stop、bigger → bigg → big のように、語尾の前で重ねた子音を戻す。
+  const undouble = (stem: string): void => {
+    if (/([b-df-hj-np-tv-z])\1$/.test(stem)) add(stem.slice(0, -1));
+  };
+  const endsWith = (suffix: string): string | null =>
+    w.length > suffix.length + 1 && w.endsWith(suffix) ? w.slice(0, -suffix.length) : null;
+
+  for (const suffix of ['ies', 'ied', 'ier', 'iest']) {
+    const stem = endsWith(suffix);
+    if (stem) add(stem, 'y');
+  }
+  const ying = endsWith('ying');
+  if (ying) add(ying, 'ie'); // dying → die
+  const es = endsWith('es');
+  if (es) add(es);
+  const s = endsWith('s');
+  if (s && !s.endsWith('s')) add(s);
+  for (const suffix of ['ed', 'ing', 'er', 'est']) {
+    const stem = endsWith(suffix);
+    if (!stem) continue;
+    add(stem);
+    add(stem, 'e'); // making → make、hoped → hope、larger → large
+    undouble(stem);
+  }
+  return out;
+}
+
+/** 綴り違い（realise / realize、colour / color）。長さがほぼ同じで、末尾2文字以内の違いだけ。 */
+function isSpellingVariant(a: string, b: string): boolean {
+  if (Math.min(a.length, b.length) < 4 || Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  while (i < a.length && a[i] === b[i]) i++;
+  return i >= Math.min(a.length, b.length) - 2;
+}
+
+/**
+ * Cambridge の転送先の見出し語が、引いた語と同じ語とみなせるか。
+ * 同じ語・規則変化の原形（cats → cat）・綴り違い（realise → realize）なら true。
+ * Cambridge は strips を median（median strip の見出し）へ転送するなど、別の語へ飛ばすことがあるため、
+ * それ以外の転送先は使わない。
+ */
+export function isRelatedHeadword(word: string, target: string): boolean {
+  const w = word.toLowerCase();
+  const t = target.toLowerCase();
+  if (w === t || isSpellingVariant(w, t)) return true;
+  return inflectionBaseCandidates(w).some((base) => base === t || isSpellingVariant(base, t));
 }
 
 interface RawPhonetic {
