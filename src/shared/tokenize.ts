@@ -6,7 +6,11 @@ export interface Token {
 
 // 英単語（内部のアポストロフィ・ハイフン・& を含む。例: don't, well-known, R&D, AT&T）。
 // & は前後が英字で挟まれているときだけ語の一部にする（"rock & roll" の & は区切り）。
-const WORD_RE = /[A-Za-z]+(?:['’\-&][A-Za-z]+)*/g;
+// ドット区切りの略語（例: o.r., U.S., e.g., a.k.a., Ph.D.）も1語にする。末尾のドットも語に含める。
+// 文末の「end.Next」のような句読点の打ち間違いを巻き込まないよう、各区切りは英字1〜2文字に限る。
+const DOTTED_RE = String.raw`(?<![A-Za-z])(?:[A-Za-z]{1,2}\.)+[A-Za-z]{1,2}\.?(?![A-Za-z])`;
+const PLAIN_RE = String.raw`[A-Za-z]+(?:['’\-&][A-Za-z]+)*`;
+const WORD_RE = new RegExp(`${DOTTED_RE}|${PLAIN_RE}`, 'g');
 
 /**
  * 字幕一文を「単語」と「それ以外（空白・記号）」のトークン列に分解する。
