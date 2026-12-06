@@ -123,8 +123,11 @@ const STYLES = `
 }
 /* ×・ボタン類は押したときに文字が選択されないよう選択対象から外す。 */
 .popup .close, .popup button { -webkit-user-select: none; user-select: none; }
-.popup .sel { margin-bottom: 4px; }
-.popup .sel .sel-word { font-weight: 700; color: #8ab4ff; }
+/* 1 行目：単語・🔊・発音記号・Cambridge へのリンク。意味（AI の結果）より上に置くので、
+   意味の文量が変わってもこの行の位置は動かない。リンクは右端に寄せ、発音記号が後から入っても横にずれないようにする。 */
+.popup .head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin: 0 0 8px; }
+.popup .head .sel-word { font-weight: 700; color: #8ab4ff; overflow-wrap: anywhere; }
+.popup .head .act-link { margin-left: auto; }
 .popup .senses {
   display: grid; grid-template-columns: auto 1fr; column-gap: 10px; row-gap: 2px;
   margin: 0 0 8px;
@@ -154,6 +157,10 @@ const STYLES = `
 }
 .popup .skel-line:last-child::before { width: 60%; }
 .popup .senses .skel-line::before { width: 55%; }
+/* 英語の定義のぶん（.sense-def と同じ字の大きさ・行の高さ・余白）。2 列目に入るので少し右から始める。 */
+.popup .senses .skel-line.skel-def { height: 1.45em; font-size: 12px; margin: -1px 0 3px; padding-left: 64px; }
+.popup .senses .skel-line.skel-def::before { width: 100%; }
+.popup .senses .skel-line.skel-def.skel-last::before { width: 70%; }
 @keyframes us-skel-pulse { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
 /* 下段：いま表示中の字幕一文の和訳＋解説（字幕一覧のホバーポップアップ下段と同じ見せ方）。 */
 .popup .sentence { margin-top: 10px; padding-top: 10px; border-top: 1px solid #3a3a3a; }
@@ -163,9 +170,6 @@ const STYLES = `
 .popup .close {
   position: absolute; top: 6px; right: 8px; cursor: pointer; color: #aaa;
   font-size: 16px; line-height: 1;
-}
-.popup .pronounce {
-  display: flex; align-items: center; gap: 8px; margin: 0 0 8px;
 }
 .popup .audio-btn {
   display: inline-flex; align-items: center; justify-content: center;
@@ -179,7 +183,6 @@ const STYLES = `
   color: #b9c4d6; font-size: 13px;
   font-family: "SF Mono", Menlo, Consolas, monospace;
 }
-.popup .actions { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
 .popup .act-btn {
   border: 1px solid #3a3a3a; background: #2a2a2a; color: #f3f3f3;
   border-radius: 6px; padding: 4px 10px; font-size: 13px; cursor: pointer;
@@ -721,13 +724,34 @@ export function createOverlay(callbacks: OverlayCallbacks, options: OverlayOptio
     }
     return wrap;
   };
-  // 結果の典型的な行数（プロンプトの指定：品詞は 1〜3 行＋それぞれ英語の定義 1 行、説明は 2〜4 文、一文の訳は 1 文）に合わせた見込み。
-  const SKELETON_SENSE_ROWS = 4;
-  const SKELETON_BODY_LINES = 4;
+  /**
+   * 品詞の訳のスケルトン。結果と同じく「訳 1 行＋その下に英語の定義」を品詞の数だけ並べる
+   * （定義は字が小さく、1 行に収まらず 2 行になることが多いので 2 行ぶん取る）。
+   */
+  const createSensesSkeleton = (): HTMLDivElement => {
+    const wrap = createSkeleton(0);
+    for (let i = 0; i < SKELETON_SENSES; i++) {
+      const gloss = document.createElement('div');
+      gloss.className = 'skel-line';
+      wrap.appendChild(gloss);
+      for (let j = 0; j < SKELETON_DEF_LINES; j++) {
+        const def = document.createElement('div');
+        def.className = j === SKELETON_DEF_LINES - 1 ? 'skel-line skel-def skel-last' : 'skel-line skel-def';
+        wrap.appendChild(def);
+      }
+    }
+    return wrap;
+  };
+  // 結果の典型的な文量に合わせた見込み。少なめに見込むと結果が届いた瞬間に背が伸びて中身がずれるので、
+  // ふだん届く量（品詞は 2 つ前後＋定義、説明は 2〜4 文＝幅 404px で 5〜7 行、一文の訳は 1〜2 行）に合わせる。
+  // 結果のほうが短くても、開いている間は背を縮めない（popupLockedHeight）ので位置はずれない。
+  const SKELETON_SENSES = 2;
+  const SKELETON_DEF_LINES = 2;
+  const SKELETON_BODY_LINES = 6;
   const SKELETON_SENTENCE_TRANS_LINES = 2;
-  const SKELETON_SENTENCE_EXPL_LINES = 4;
+  const SKELETON_SENTENCE_EXPL_LINES = 6;
 
-  // ヘッダ（×・選択語・IPA・操作列）は安定して残り、AI の結果が入る場所はスケルトン→結果/エラーへ差し替える。
+  // ヘッダ（×・選択語・🔊・IPA・Cambridge）は安定して残り、AI の結果が入る場所はスケルトン→結果/エラーへ差し替える。
   function openPopup(anchor: DOMRect, selection: string): number {
     popupGeneration++;
     const p = ensurePopup();
@@ -743,37 +767,23 @@ export function createOverlay(callbacks: OverlayCallbacks, options: OverlayOptio
     close.addEventListener('click', () => hidePopup());
     p.appendChild(close);
 
-    const sel = document.createElement('div');
-    sel.className = 'sel';
+    // 1 行目＝単語・🔊・発音記号（取得後のみ表示）・Cambridge へのリンク。
+    const head = document.createElement('div');
+    head.className = 'head';
+
     const selWord = document.createElement('span');
     selWord.className = 'sel-word';
     selWord.textContent = selection;
-    sel.appendChild(selWord);
-    p.appendChild(sel);
-
-    // 単語の下に「品詞ごとの訳」グリッド（AI 応答が来たら setPopupMeaning で埋める。それまではスケルトン）。
-    popupSenses = document.createElement('div');
-    popupSenses.className = 'senses';
-    popupSenses.appendChild(createSkeleton(SKELETON_SENSE_ROWS));
-    p.appendChild(popupSenses);
-
-    // 🔊 と IPA を 1 行に並べる（🔊 は常時、IPA は取得後のみ表示）。
-    const pronounce = document.createElement('div');
-    pronounce.className = 'pronounce';
+    head.appendChild(selWord);
 
     const audioBtn = createSpeakerButton('audio-btn');
     audioBtn.addEventListener('click', () => callbacks.onPlayAudio(popupSelection, popupAudioUrl));
-    pronounce.appendChild(audioBtn);
+    head.appendChild(audioBtn);
 
     popupIpa = document.createElement('span');
     popupIpa.className = 'ipa';
     popupIpa.style.display = 'none';
-    pronounce.appendChild(popupIpa);
-
-    p.appendChild(pronounce);
-
-    const actions = document.createElement('div');
-    actions.className = 'actions';
+    head.appendChild(popupIpa);
 
     const link = document.createElement('a');
     link.className = 'act-link';
@@ -782,9 +792,15 @@ export function createOverlay(callbacks: OverlayCallbacks, options: OverlayOptio
     link.href = cambridgeUrl(selection);
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
-    actions.appendChild(link);
+    head.appendChild(link);
 
-    p.appendChild(actions);
+    p.appendChild(head);
+
+    // その下に意味（品詞ごとの訳 → 説明）。AI 応答が来たら setPopupMeaning で埋める。それまではスケルトン。
+    popupSenses = document.createElement('div');
+    popupSenses.className = 'senses';
+    popupSenses.appendChild(createSensesSkeleton());
+    p.appendChild(popupSenses);
 
     popupBody = document.createElement('div');
     popupBody.className = 'body loading';

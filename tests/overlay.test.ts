@@ -1021,8 +1021,19 @@ describe('createOverlay — 読み込み中のスケルトン（結果と同じ�
     overlay!.openPopup(new DOMRect(500, 600, 60, 30), 'Hello');
     const senses = shadow().querySelector<HTMLElement>('.popup .senses')!;
     expect(senses.style.display).toBe('');
-    expect(lines('.senses')).toBe(4);
-    expect(lines('.body')).toBe(4);
+    // 品詞 2 つぶん（訳 1 行＋英語の定義 2 行）と、説明 6 行。
+    expect(lines('.senses')).toBe(6);
+    expect(shadow().querySelectorAll('.popup .senses .skel-line.skel-def')).toHaveLength(4);
+    expect(lines('.body')).toBe(6);
+  });
+
+  it('単語のすぐ後に🔊・発音記号・Cambridge を並べ、意味はその下に置く', () => {
+    overlay!.openPopup(new DOMRect(500, 600, 60, 30), 'Hello');
+    const head = shadow().querySelector('.popup .head')!;
+    expect([...head.children].map((el) => el.className)).toEqual(['sel-word', 'audio-btn', 'ipa', 'act-link']);
+    const order = [...shadow().querySelector('.popup')!.children].map((el) => el.className);
+    expect(order.indexOf('head')).toBeLessThan(order.indexOf('senses'));
+    expect(order.indexOf('senses')).toBeLessThan(order.indexOf('body loading'));
   });
 
   it('英語の定義は日本語訳の下（同じ列）に出し、無い品詞では出さない', () => {
@@ -1061,7 +1072,7 @@ describe('createOverlay — 読み込み中のスケルトン（結果と同じ�
     overlay!.setPopupSentence(null);
     expect(shadow().querySelector('.popup .sentence .s-label')!.textContent).toBe('和訳');
     expect(lines('.sentence .s-trans')).toBe(2);
-    expect(lines('.sentence .s-expl')).toBe(4);
+    expect(lines('.sentence .s-expl')).toBe(6);
     overlay!.setPopupSentence({ ok: true, translation: 'こんにちは世界', explanation: '挨拶。' });
     expect(shadow().querySelectorAll('.popup .sentence .skel-line')).toHaveLength(0);
     expect(shadow().querySelector('.popup .sentence .s-trans')!.textContent).toBe('こんにちは世界');
