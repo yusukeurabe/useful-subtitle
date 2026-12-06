@@ -120,6 +120,8 @@ const STYLES = `
   /* 解説の文章をドラッグで範囲選択・コピーできるようにする。user-select は親の none を
      引き継ぐため（YouTube の #movie_player や Prime のプレイヤーは none）、明示的に text へ戻す。 */
   -webkit-user-select: text; user-select: text; cursor: auto;
+  /* 中をスクロールし切っても、後ろのページ（YouTube の画面など）は一緒に動かさない。 */
+  overscroll-behavior: contain;
 }
 /* ×・ボタン類は押したときに文字が選択されないよう選択対象から外す。 */
 .popup .close, .popup button { -webkit-user-select: none; user-select: none; }
@@ -456,8 +458,12 @@ export function createOverlay(callbacks: OverlayCallbacks, options: OverlayOptio
   let popupAnchor: DOMRect | null = null;
   let popupSelection = '';
   let popupAudioUrl: string | null = null;
-  /** 開いているポップアップがこれまでに取った最大の高さ（px）。内容が縮んでもこの高さを保つ。 */
-  let popupLockedHeight = 0;
+  // 開いた直後（読み込み中のスケルトン表示）の高さ。結果が届いたらこの高さで背を固定し、
+  // 多いぶんはポップアップの中でスクロールする（字幕リストのポップアップと同じ）。
+  let popupFixedHeight = 0;
+  // まだスケルトンだけ（結果が 1 つも届いていない）間は true。その間は高さを測り直す
+  // （一文の和訳のスケルトンや発音記号が後から入るため）。
+  let popupMeasuring = false;
   let currentSentence = '';
   // 現在表示中の字幕が現れた瞬間の動画位置（秒）。▶クリックでこの値にシークする。
   let currentLineVideoTime = 0;
@@ -610,7 +616,8 @@ export function createOverlay(callbacks: OverlayCallbacks, options: OverlayOptio
     // preventDefault して選択できなかったり、ダブルクリックで全画面が切り替わったりする
     // （ホストは YouTube では #movie_player の中、Prime の全画面ではプレイヤーの中にある）。
     // 文書全体の capture リスナー（外側クリックで閉じる・単語ドラッグの終了）は先に動くので影響しない。
-    for (const type of ['mousedown', 'pointerdown', 'click', 'dblclick', 'selectstart'] as const) {
+    // wheel はポップアップ内のスクロールをプレイヤー側（音量・シーク等）に拾わせないため。
+    for (const type of ['mousedown', 'pointerdown', 'click', 'dblclick', 'selectstart', 'wheel'] as const) {
       popup.addEventListener(type, (e) => e.stopPropagation());
     }
     shadow.appendChild(popup);
@@ -665,17 +672,18 @@ export function createOverlay(callbacks: OverlayCallbacks, options: OverlayOptio
     const margin = 8;
     const bounds = youtube ? host.getBoundingClientRect() : new DOMRect(0, 0, window.innerWidth, window.innerHeight);
     const fullHeight = bounds.height - margin * 2;
-    // 内容が更新されるたびに呼ばれるので、まず本来の高さを測れる状態に戻す。
+    // 内容が更新されるたびに呼ばれる。スケルトンだけの間は本来の高さを測り、
+    // 結果が届いた後はその高さで背を固定して、多いぶんは中でスクロールさせる。
+    // 背が伸び縮みすると、字幕の上に置いたとき（下端をそろえる）に単語・発音記号ごと上下にずれるため。
     popup.style.minHeight = '';
     constrainPopupHeight(youtube ? fullHeight : null);
     const pw = popup.offsetWidth;
-    const natural = popup.offsetHeight;
-    // 開いている間は背を縮めない。字幕の上に置くと下端がそろうので、背が縮むと単語・発音記号が
-    // 下へずれる。読み込み中のスケルトンで見込んだ高さを保ったまま結果に差し替える。
-    popupLockedHeight = Math.max(popupLockedHeight, natural);
-    const locked = youtube ? Math.min(popupLockedHeight, fullHeight) : popupLockedHeight;
-    if (locked > natural) popup.style.minHeight = `${locked}px`;
-    let ph = Math.max(natural, locked);
+    if (popupMeasuring || popupFixedHeight === 0) popupFixedHeight = popup.offsetHeight;
+    let ph = youtube ? Math.min(popupFixedHeight, fullHeight) : popupFixedHeight;
+    if (!popupMeasuring) {
+      constrainPopupHeight(ph);
+      popup.style.minHeight = `${ph}px`;
+    }
     let left = anchor.left - bounds.left + anchor.width / 2 - pw / 2;
     left = Math.max(margin, Math.min(left, bounds.width - pw - margin));
 
@@ -726,7 +734,7 @@ export function createOverlay(callbacks: OverlayCallbacks, options: OverlayOptio
   };
   /**
    * 品詞の訳のスケルトン。結果と同じく「訳 1 行＋その下に英語の定義」を品詞の数だけ並べる
-   * （定義は字が小さく、1 行に収まらず 2 行になることが多いので 2 行ぶん取る）。
+   * （定義の行数は SKELETON_DEF_LINES）。
    */
   const createSensesSkeleton = (): HTMLDivElement => {
     const wrap = createSkeleton(0);
@@ -742,21 +750,22 @@ export function createOverlay(callbacks: OverlayCallbacks, options: OverlayOptio
     }
     return wrap;
   };
-  // 結果の典型的な文量に合わせた見込み。少なめに見込むと結果が届いた瞬間に背が伸びて中身がずれるので、
-  // ふだん届く量（品詞は 2 つ前後＋定義、説明は 2〜4 文＝幅 404px で 5〜7 行、一文の訳は 1〜2 行）に合わせる。
-  // 結果のほうが短くても、開いている間は背を縮めない（popupLockedHeight）ので位置はずれない。
+  // 結果の典型的な文量（品詞 2 つ＋英語の定義、短めの説明、一文の和訳）の見込み。開いた時点のこの高さで
+  // 背を固定し（popupFixedHeight）、結果のほうが多ければ中をスクロールさせる。多めに見込むと短い結果で
+  // 下に余白が残るので、ふだん届く量よりやや少なめにしている（字幕リストのポップアップと同じ考え方）。
   const SKELETON_SENSES = 2;
-  const SKELETON_DEF_LINES = 2;
-  const SKELETON_BODY_LINES = 6;
-  const SKELETON_SENTENCE_TRANS_LINES = 2;
-  const SKELETON_SENTENCE_EXPL_LINES = 6;
+  const SKELETON_DEF_LINES = 1;
+  const SKELETON_BODY_LINES = 4;
+  const SKELETON_SENTENCE_TRANS_LINES = 1;
+  const SKELETON_SENTENCE_EXPL_LINES = 4;
 
   // ヘッダ（×・選択語・🔊・IPA・Cambridge）は安定して残り、AI の結果が入る場所はスケルトン→結果/エラーへ差し替える。
   function openPopup(anchor: DOMRect, selection: string): number {
     popupGeneration++;
     const p = ensurePopup();
     p.replaceChildren();
-    popupLockedHeight = 0;
+    popupFixedHeight = 0;
+    popupMeasuring = true;
     popupAnchor = anchor;
     popupSelection = selection;
     popupAudioUrl = null;
@@ -818,6 +827,7 @@ export function createOverlay(callbacks: OverlayCallbacks, options: OverlayOptio
   }
 
   function setPopupMeaning(explanation: string, senses: WordSense[]): void {
+    popupMeasuring = false;
     if (popupBody) {
       popupBody.className = 'body';
       popupBody.textContent = explanation;
@@ -852,13 +862,14 @@ export function createOverlay(callbacks: OverlayCallbacks, options: OverlayOptio
 
   function setPopupError(message: string, action?: PopupAction): void {
     if (!popupBody) return;
+    popupMeasuring = false;
     popupBody.className = 'body err';
     popupBody.textContent = message;
     if (action) {
       popupBody.appendChild(document.createElement('br'));
       popupBody.appendChild(createPopupActionButton(action));
     }
-    // 品詞の訳は届かないので、読み込み中のスケルトンを消す（高さは popupLockedHeight で保たれる）。
+    // 品詞の訳は届かないので、読み込み中のスケルトンを消す（高さは popupFixedHeight で保たれる）。
     if (popupSenses) {
       popupSenses.replaceChildren();
       popupSenses.style.display = 'none';
@@ -885,6 +896,7 @@ export function createOverlay(callbacks: OverlayCallbacks, options: OverlayOptio
     const sec = popupSentence;
     sec.replaceChildren();
     sec.hidden = false;
+    if (meaning !== null) popupMeasuring = false;
     if (meaning === null) {
       // 結果と同じ並び（ラベル「和訳」→訳→解説）でスケルトンを置き、届いても高さが変わらないようにする。
       const label = document.createElement('div');
@@ -944,7 +956,8 @@ export function createOverlay(callbacks: OverlayCallbacks, options: OverlayOptio
     popupSentence = null;
     popupAnchor = null;
     popupAudioUrl = null;
-    popupLockedHeight = 0;
+    popupFixedHeight = 0;
+    popupMeasuring = false;
     clearHighlight();
     if (wasOpen && !inSubtitle) callbacks.onHoverEnd?.({ resume });
   }

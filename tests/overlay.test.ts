@@ -169,14 +169,27 @@ describe('createOverlay — ポップアップを字幕に被せない', () => {
     expect(box.maxHeight).toBe('');
   });
 
-  it('解説が届いて背が伸びても、字幕の上に置き直す', () => {
+  it('解説が見込みより長くても背は伸ばさず、開いたときの高さのまま中をスクロールさせる', () => {
     renderAt(600, 760);
     overlay!.openPopup(new DOMRect(500, 610, 60, 30), 'First');
     popupHeight = 420;
     overlay!.setPopupMeaning('long', []);
     const box = popupBox();
-    expect(box.bottom).toBeLessThanOrEqual(600);
-    expect(box.top).toBe(600 - 8 - 420);
+    expect(box.top).toBe(600 - 8 - 200);
+    expect(box.maxHeight).toBe('200px');
+    expect(shadow().querySelector<HTMLElement>('.popup')!.style.overflowY).toBe('auto');
+  });
+
+  it('結果が届くまでは測り直す（一文の和訳のスケルトンが後から入っても、その高さで固定する）', () => {
+    renderAt(600, 760);
+    overlay!.openPopup(new DOMRect(500, 610, 60, 30), 'First');
+    popupHeight = 320; // 一文の和訳のスケルトンが加わった
+    overlay!.setPopupSentence(null);
+    popupHeight = 500; // 結果は見込みより長かった
+    overlay!.setPopupMeaning('long', []);
+    const box = popupBox();
+    expect(box.top).toBe(600 - 8 - 320);
+    expect(box.maxHeight).toBe('320px');
   });
 
   describe('右側の字幕リストにも被せない', () => {
@@ -1021,10 +1034,10 @@ describe('createOverlay — 読み込み中のスケルトン（結果と同じ�
     overlay!.openPopup(new DOMRect(500, 600, 60, 30), 'Hello');
     const senses = shadow().querySelector<HTMLElement>('.popup .senses')!;
     expect(senses.style.display).toBe('');
-    // 品詞 2 つぶん（訳 1 行＋英語の定義 2 行）と、説明 6 行。
-    expect(lines('.senses')).toBe(6);
-    expect(shadow().querySelectorAll('.popup .senses .skel-line.skel-def')).toHaveLength(4);
-    expect(lines('.body')).toBe(6);
+    // 品詞 2 つぶん（訳 1 行＋英語の定義 1 行）と、説明 4 行。
+    expect(lines('.senses')).toBe(4);
+    expect(shadow().querySelectorAll('.popup .senses .skel-line.skel-def')).toHaveLength(2);
+    expect(lines('.body')).toBe(4);
   });
 
   it('単語のすぐ後に🔊・発音記号・Cambridge を並べ、意味はその下に置く', () => {
@@ -1071,8 +1084,8 @@ describe('createOverlay — 読み込み中のスケルトン（結果と同じ�
     overlay!.openPopup(new DOMRect(500, 600, 60, 30), 'Hello');
     overlay!.setPopupSentence(null);
     expect(shadow().querySelector('.popup .sentence .s-label')!.textContent).toBe('和訳');
-    expect(lines('.sentence .s-trans')).toBe(2);
-    expect(lines('.sentence .s-expl')).toBe(6);
+    expect(lines('.sentence .s-trans')).toBe(1);
+    expect(lines('.sentence .s-expl')).toBe(4);
     overlay!.setPopupSentence({ ok: true, translation: 'こんにちは世界', explanation: '挨拶。' });
     expect(shadow().querySelectorAll('.popup .sentence .skel-line')).toHaveLength(0);
     expect(shadow().querySelector('.popup .sentence .s-trans')!.textContent).toBe('こんにちは世界');
