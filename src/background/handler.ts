@@ -6,7 +6,7 @@ import {
 import type { NativeParams, NativeContext } from './nativeClient';
 import { makeCacheKey } from './cache';
 import { AiError, type AnthropicParams } from './aiClient';
-import { normalizeWord, isSingleWord, type WordInfo } from '../shared/dictionary';
+import { dictionaryHeadword, isSingleWord, type WordInfo } from '../shared/dictionary';
 import { applyGrammarCodes, numberDefinitions, resolveDefinitionRefs } from '../shared/definitionRefs';
 import type {
   RequestMessage,
@@ -68,7 +68,7 @@ export async function handleRequest(
       return { ok: true, kind: 'word', ipa: null, audioUrl: null };
     }
     try {
-      const info = await deps.getWordInfo(normalizeWord(req.text));
+      const info = await deps.getWordInfo(dictionaryHeadword(req.text));
       return { ok: true, kind: 'word', ipa: info.ipa, audioUrl: info.audioUrl };
     } catch {
       return { ok: true, kind: 'word', ipa: null, audioUrl: null };
@@ -142,7 +142,7 @@ export async function handleRequest(
     }
 
     const needsDictionary = req.type === 'explainSelection' && isSingleWord(req.selection);
-    const dictionary = needsDictionary ? await lookupDictionary(deps, normalizeWord(req.selection)) : undefined;
+    const dictionary = needsDictionary ? await lookupDictionary(deps, dictionaryHeadword(req.selection)) : undefined;
     ensureCurrent();
     const candidates = numberDefinitions(dictionary?.definitions);
 

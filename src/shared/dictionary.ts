@@ -53,6 +53,25 @@ export function normalizeWord(selection: string): string {
     .toLowerCase();
 }
 
+// 語末に付いて辞書の見出し語には無い形にする短縮（所有格・be/have/will/would/am の短縮）。
+// n't は外さない：don't・won't・can't は辞書の見出し語で、外すと発音も意味も変わる（won't → wo）。
+const CLITIC_RE = /^(.*[a-z0-9])'(?:s|ll|ve|re|d|m)$/;
+// 's を外すと意味が変わる、それ自体が見出し語の語。
+const KEEP_WHOLE = new Set(["let's"]);
+
+/**
+ * 辞書・発音を引くときの見出し語。hull's → hull、he'll → he、boys' → boys のように
+ * 語末の短縮と所有格のアポストロフィを外す。字幕上の語と AI に渡す語は元のまま使う。
+ */
+export function dictionaryHeadword(selection: string): string {
+  const w = normalizeWord(selection).replace(/’/g, "'");
+  if (!isSingleWord(w) || KEEP_WHOLE.has(w)) return w;
+  const m = CLITIC_RE.exec(w);
+  if (m) return m[1];
+  // 複数形の所有格（boys'）。単数に戻すかは別の話なので、アポストロフィだけ外す。
+  return /[a-z0-9]'$/.test(w) ? w.slice(0, -1) : w;
+}
+
 /** 正規化後に内部空白が無く、空でなければ「単語」とみなす。 */
 export function isSingleWord(selection: string): boolean {
   const w = normalizeWord(selection);
@@ -65,7 +84,7 @@ export const CAMBRIDGE_BASE = 'https://dictionary.cambridge.org';
 export function cambridgeUrl(selection: string): string {
   const norm = normalizeWord(selection);
   if (isSingleWord(selection)) {
-    return `${CAMBRIDGE_BASE}/us/dictionary/english/${encodeURIComponent(norm)}`;
+    return `${CAMBRIDGE_BASE}/us/dictionary/english/${encodeURIComponent(dictionaryHeadword(norm))}`;
   }
   return `${CAMBRIDGE_BASE}/us/search/direct/?datasetsearch=english&q=${encodeURIComponent(norm)}`;
 }

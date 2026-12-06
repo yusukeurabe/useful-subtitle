@@ -1,4 +1,4 @@
-import { isSingleWord } from './dictionary';
+import { dictionaryHeadword, isSingleWord, normalizeWord } from './dictionary';
 import type { CaptionNeighbors, ExplanationLanguage } from './types';
 import type { NumberedDefinition } from './definitionRefs';
 
@@ -86,6 +86,20 @@ export function buildExplanationPrompt(
 }
 
 /**
+ * hull's・he'll のように語末に 's などが付いた語は、辞書を見出し語（hull・he）で引いている。
+ * 品詞行は見出し語について書かせ、's などの働き（所有格・is/has の短縮など）は説明行に回す。
+ */
+function headwordRule(selection: string): string {
+  const headword = dictionaryHeadword(selection);
+  if (headword === normalizeWord(selection).replace(/’/g, "'")) return '';
+  return (
+    `選択した "${selection}" は見出し語 "${headword}" に短縮や所有格が付いた形。` +
+    `品詞行は見出し語 "${headword}" について書き、付いている部分の働き` +
+    '（所有格の \'s、is・has・will・would などの短縮）は文脈から判断して説明行で補足する。\n'
+  );
+}
+
+/**
  * 品詞は辞書に載っているものだけにさせる。AI は文脈に引っ張られ、"$30 trillion a year
  * incremental" の incremental（辞書では形容詞のみ）を名詞 N[C/U] として返した。
  * 辞書の品詞が取れたときはそれを渡し、取れないときも文脈から品詞を作らないよう指示する。
@@ -154,6 +168,7 @@ function buildWordExplanationPrompt(
       ENGLISH_DEFINITION_RULE +
       '品詞コードは次から1つ選ぶ（コードだけを出力し、括弧書きの日本語名は付けない）:\n' +
       '  N[C] N[U] N[C/U] V[I] V[T] V[I/T] Adj. Adv. Pron. Prep. Conj. Det. Int.\n' +
+      headwordRule(selection) +
       partOfSpeechRule(dictionaryPos) +
       definitionCandidatesRule(definitionCandidates) +
       '\n' +
