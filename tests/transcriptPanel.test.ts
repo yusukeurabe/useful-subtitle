@@ -617,6 +617,27 @@ describe('createTranscriptPanel — 単語ホバーで2段ポップアップ（�
     expect(popup()!.textContent).toContain('後から来た和訳');
   });
 
+  it('応答が来るまでは、結果と同じ並び・文量のスケルトンで場所を取っておく', async () => {
+    panel = createTranscriptPanel({
+      onSeek: () => {},
+      onExplainWord: () => new Promise<TranscriptWordMeaning>(() => {}),
+      onExplain: () => new Promise<TranscriptMeaning>(() => {}),
+    });
+    panel.append({ id: 1, english: 'Hello', videoTime: 1 });
+    wordsOf(rowsOf()[0])[0].dispatchEvent(new Event('mouseenter'));
+    await vi.advanceTimersByTimeAsync(500);
+
+    const sections = [...popup()!.querySelectorAll('.hp-section')];
+    // 単語側：品詞 2 つぶん（訳 1 行＋英語の定義 1 行）と、説明 4 行。
+    expect(sections[0].querySelectorAll('.hp-skel-gloss')).toHaveLength(2);
+    expect(sections[0].querySelectorAll('.hp-skel-def')).toHaveLength(2);
+    expect(sections[0].querySelectorAll('.hp-expl .hp-skel-line')).toHaveLength(4);
+    // 文側：和訳ラベル → 訳 1 行 → 解説 4 行。
+    expect(sections[1].querySelector('.hp-label')!.textContent).toBe('和訳');
+    expect(sections[1].querySelectorAll('.hp-trans .hp-skel-line')).toHaveLength(1);
+    expect(sections[1].querySelectorAll('.hp-expl .hp-skel-line')).toHaveLength(4);
+  });
+
   it('ドウェル前に行を離れると onExplain も onExplainWord も呼ばれない', async () => {
     let wordCalls = 0;
     let sentCalls = 0;
