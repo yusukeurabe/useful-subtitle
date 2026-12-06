@@ -56,6 +56,7 @@ export function createWordInfoFetcher(fetchFn: FetchFn): (word: string) => Promi
     if (pos) info.pos = pos;
     // 定義の原文は Cambridge だけから取る（予備APIの定義は使わない）。
     if (cam.definitions) info.definitions = cam.definitions;
+    if (cam.grammar) info.grammar = cam.grammar;
     return info;
   }
 
@@ -84,6 +85,7 @@ export function createWordInfoFetcher(fetchFn: FetchFn): (word: string) => Promi
     const result: WordInfo = { ipa: info.ipa ?? IPA_FALLBACK.get(word) ?? null, audioUrl: info.audioUrl };
     if (info.pos) result.pos = info.pos;
     if (info.definitions) result.definitions = info.definitions;
+    if (info.grammar) result.grammar = info.grammar;
     return result;
   };
 }

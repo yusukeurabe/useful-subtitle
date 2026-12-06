@@ -1,4 +1,4 @@
-import type { DefinitionGroup } from './dictionary';
+import type { DefinitionGroup, GrammarCodes } from './dictionary';
 
 /** AI に渡す定義の候補（番号付き）。 */
 export interface NumberedDefinition {
@@ -47,6 +47,52 @@ export function resolveDefinitionRefs(raw: string, candidates: NumberedDefinitio
       if (found) return `${head} | ${found.text}`;
       const rest = m[2].trim();
       return rest ? `${head} | ${rest}` : head;
+    })
+    .join('\n');
+}
+
+/** 行頭の名詞・動詞のラベル（AI が日本語名や英語名で返したときも拾う）。 */
+const LEADING_NOUN_VERB =
+  /^(\s*(?:[-・•]\s*|\*\s+)?)(N|V|名詞|可算名詞|不可算名詞|動詞|自動詞|他動詞|noun|verb)(?:\[[^\]\n]*\])?(?=\s*[:：])/i;
+/** 行の途中の名詞・動詞の品詞コード（考えた過程の後ろに品詞行が続く行用）。 */
+const EMBEDDED_NOUN_VERB = /(^|[^A-Za-z])([NV])\[[^\]\n]*\](?=\s*[:：])/g;
+
+/** ラベルが名詞か動詞か。どちらでもなければ null。 */
+function nounOrVerb(label: string): 'noun' | 'verb' | null {
+  if (/^(N|名詞|可算名詞|不可算名詞|noun)$/i.test(label)) return 'noun';
+  if (/^(V|動詞|自動詞|他動詞|verb)$/i.test(label)) return 'verb';
+  return null;
+}
+
+/**
+ * AI の品詞行の名詞・動詞のコードを Cambridge の文法コードに差し替える（"N[C]: …" → "N[C/U]: …"）。
+ * 可算・不可算や自動詞・他動詞は AI に推測させると辞書と食い違うため、辞書の表記に揃える。
+ * Cambridge にコードが無い品詞の行と、説明行以降は変えない。
+ */
+export function applyGrammarCodes(raw: string, grammar: GrammarCodes | undefined): string {
+  if (!grammar || (!grammar.noun && !grammar.verb)) return raw;
+  const codeOf = (label: string): string | null => {
+    const kind = nounOrVerb(label);
+    const code = kind ? grammar[kind] : undefined;
+    return kind && code ? `${kind === 'noun' ? 'N' : 'V'}[${code}]` : null;
+  };
+  let inExplanation = false;
+  return raw
+    .split('\n')
+    .map((line) => {
+      if (inExplanation || /^\s*説明\s*[:：]/.test(line)) {
+        inExplanation = true;
+        return line;
+      }
+      const lead = line.match(LEADING_NOUN_VERB);
+      if (lead) {
+        const code = codeOf(lead[2]);
+        return code ? lead[1] + code + line.slice(lead[0].length) : line;
+      }
+      return line.replace(EMBEDDED_NOUN_VERB, (all, pre: string, k: string) => {
+        const code = codeOf(k);
+        return code ? pre + code : all;
+      });
     })
     .join('\n');
 }

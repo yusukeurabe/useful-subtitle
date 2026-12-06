@@ -7,6 +7,7 @@ import {
   extractCambridgeWordInfo,
   extractCambridgePartsOfSpeech,
   extractCambridgeDefinitions,
+  extractCambridgeGrammar,
   formatIpaForDisplay,
 } from '../src/shared/dictionary';
 
@@ -388,5 +389,63 @@ describe('extractCambridgeDefinitions', () => {
         { pos: 'adverb', defs: ['next or after that', 'in addition'] },
       ],
     });
+  });
+});
+
+// Cambridge 実ページ（water・run・hair）の文法コードの構造を縮めたもの。
+const gram = (inner: string) =>
+  `<span class="gram dgram"><a href="/help/codes.html">[ ${inner} ]</a></span>`;
+const gc = (c: string) => `<span class="gc dgc">${c}</span>`;
+const head = (hw: string, pos: string, extra = '') =>
+  `<div class="pos-header dpos-h"><span class="hw dhw">${hw}</span><div class="posgram"><span class="pos dpos">${pos}</span>${extra}</div></div>`;
+
+describe('extractCambridgeGrammar', () => {
+  it('語義ごとのコードを品詞ごとにまとめ、両方あれば C/U・I/T にする', () => {
+    const html =
+      '<div class="pr dictionary" data-id="cald4">' +
+      head('run', 'verb') +
+      `<div class="pr dsense">${gram(`${gc('I')} or ${gc('T')}`)}<div class="def ddef_d db">x</div></div>` +
+      `<div class="pr dsense">${gram(gc('+ to infinitive'))}</div>` +
+      `<div class="pr dsense">${gram(`${gc('I')} ${gc('+ adv/prep')}`)}</div>` +
+      head('run', 'noun') +
+      `<div class="pr dsense">${gram(gc('C'))}</div>` +
+      `<div class="pr dsense">${gram(`${gc('C')} usually singular`)}</div>` +
+      '</div>';
+    expect(extractCambridgeGrammar(html)).toEqual({ verb: 'I/T', noun: 'C' });
+  });
+
+  it('見出しのコード（noun [ C or U ]）も拾う', () => {
+    const html = head('hair', 'noun', gram(`${gc('C')} or ${gc('U')}`));
+    expect(extractCambridgeGrammar(html)).toEqual({ noun: 'C/U' });
+  });
+
+  it('最初の辞書だけを見る（後ろの辞書のコードは混ぜない）', () => {
+    const html =
+      '<div class="pr dictionary" data-id="cald4">' + head('information', 'noun') +
+      `<div class="pr dsense">${gram(gc('U'))}</div></div>` +
+      '<div class="pr dictionary" data-id="cbed">' + head('information', 'noun') +
+      `<div class="pr dsense">${gram(gc('C'))}</div></div>`;
+    expect(extractCambridgeGrammar(html)).toEqual({ noun: 'U' });
+  });
+
+  it('成句・派生語・名詞/動詞以外のコードは除く', () => {
+    const html =
+      head('water', 'noun') +
+      `<div class="pr dsense">${gram(gc('U'))}` +
+      `<div class="pr phrase-block dphrase-block">${gram(gc('C'))}</div></div>` +
+      '<span class="runon-head"><span class="w dw">watery</span></span><div class="pos-header dpos-h"><span class="pos dpos">verb</span></div>' +
+      gram(gc('T')) +
+      head('fast', 'adjective') + gram(gc('before noun'));
+    expect(extractCambridgeGrammar(html)).toEqual({ noun: 'U' });
+  });
+
+  it('コードが無い・空の HTML では空', () => {
+    expect(extractCambridgeGrammar('')).toEqual({});
+    expect(extractCambridgeGrammar(head('then', 'adverb'))).toEqual({});
+  });
+
+  it('extractCambridgeWordInfo はコードがあれば grammar を返す', () => {
+    expect(extractCambridgeWordInfo(head('hair', 'noun', gram(`${gc('C')} or ${gc('U')}`))).grammar).toEqual({ noun: 'C/U' });
+    expect(extractCambridgeWordInfo(head('then', 'adverb'))).not.toHaveProperty('grammar');
   });
 });

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { numberDefinitions, resolveDefinitionRefs } from '../src/shared/definitionRefs';
+import { applyGrammarCodes, numberDefinitions, resolveDefinitionRefs } from '../src/shared/definitionRefs';
 
 const GROUPS = [
   { pos: 'adjective', defs: ['in a series of amounts', 'happening gradually, in a series of small amounts'] },
@@ -74,5 +74,33 @@ describe('resolveDefinitionRefs', () => {
 
   it('候補が無ければ何もしない', () => {
     expect(resolveDefinitionRefs('Adj.: 増分の | [2]', [])).toBe('Adj.: 増分の | [2]');
+  });
+});
+
+describe('applyGrammarCodes', () => {
+  const grammar = { noun: 'C/U', verb: 'I/T' };
+
+  it('名詞・動詞の品詞コードを Cambridge のコードに差し替える', () => {
+    expect(applyGrammarCodes('V[I]: 走る | x\nN[C]: 走り | y\nAdj.: 速い | z\n説明: N[C]: のまま', grammar)).toBe(
+      'V[I/T]: 走る | x\nN[C/U]: 走り | y\nAdj.: 速い | z\n説明: N[C]: のまま',
+    );
+  });
+
+  it('コードの無い N・V や日本語名・英語名の行にもコードを付ける', () => {
+    expect(applyGrammarCodes('N: 水 | a\n動詞： 水をやる | b\n- noun: 水 | c', grammar)).toBe(
+      'N[C/U]: 水 | a\nV[I/T]： 水をやる | b\n- N[C/U]: 水 | c',
+    );
+  });
+
+  it('考えた過程の後ろに続く品詞コードも差し替える', () => {
+    expect(applyGrammarCodes('辞書は noun のみ。なので N[C]: 蒸留 | x', { noun: 'U' })).toBe(
+      '辞書は noun のみ。なので N[U]: 蒸留 | x',
+    );
+  });
+
+  it('Cambridge にコードの無い品詞・grammar が無いときは変えない', () => {
+    expect(applyGrammarCodes('V[T]: 見る | x\nN[C]: 見ること | y', { noun: 'C' })).toBe('V[T]: 見る | x\nN[C]: 見ること | y');
+    expect(applyGrammarCodes('N[C]: x', undefined)).toBe('N[C]: x');
+    expect(applyGrammarCodes('N[C]: x', {})).toBe('N[C]: x');
   });
 });
