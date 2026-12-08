@@ -1184,7 +1184,7 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
   let searchMatches: SearchMatch[] = [];
   let searchIndex = -1;
   const highlights = (globalThis as { CSS?: { highlights?: Map<string, unknown> } }).CSS?.highlights;
-  const HighlightCtor = (globalThis as { Highlight?: new (...ranges: Range[]) => unknown }).Highlight;
+  const HighlightCtor = (globalThis as { Highlight?: new () => { add(range: Range): unknown } }).Highlight;
 
   const enOf = (el: HTMLDivElement): HTMLElement | null => el.querySelector<HTMLElement>('.en');
 
@@ -1218,8 +1218,13 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
       const r = en ? rangeIn(en, m.start, m.end) : null;
       if (r) (i === searchIndex ? current : hit).push(r);
     });
-    highlights.set('us-search-hit', new HighlightCtor(...hit));
-    highlights.set('us-search-current', new HighlightCtor(...current));
+    // 一致が多い（短い語で長い履歴を検索した）ときに引数の上限を超えないよう、展開せず 1 つずつ加える。
+    const hitHl = new HighlightCtor();
+    for (const r of hit) hitHl.add(r);
+    const currentHl = new HighlightCtor();
+    for (const r of current) currentHl.add(r);
+    highlights.set('us-search-hit', hitHl);
+    highlights.set('us-search-current', currentHl);
   };
 
   const updateSearchUi = (): void => {
