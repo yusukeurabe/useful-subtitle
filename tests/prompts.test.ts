@@ -3,6 +3,7 @@ import {
   buildTranslationPrompt,
   buildExplanationPrompt,
   buildSentenceMeaningPrompt,
+  codedPartsOfSpeech,
 } from '../src/shared/prompts';
 
 describe('buildTranslationPrompt', () => {
@@ -250,3 +251,35 @@ describe('前後の字幕をまたぐ文・フレーズ', () => {
     expect(system).toContain('説明:');
   });
 });
+
+describe('品詞コードの無い辞書の品詞（down の prefix）', () => {
+  it('codedPartsOfSpeech は品詞コードに当てはまる品詞だけを残す', () => {
+    expect(codedPartsOfSpeech('prefix')).toBeNull();
+    expect(codedPartsOfSpeech('suffix')).toBeNull();
+    expect(codedPartsOfSpeech('preposition, adverb')).toBe('preposition, adverb');
+    expect(codedPartsOfSpeech('number, determiner')).toBe('determiner');
+    expect(codedPartsOfSpeech('exclamation')).toBe('exclamation');
+    expect(codedPartsOfSpeech('auxiliary verb')).toBe('auxiliary verb');
+  });
+
+  it('prefix を「辞書に載っている品詞」と定義の候補に入れない（番号は通し番号のまま）', () => {
+    const { system } = buildExplanationPrompt(
+      'down',
+      "I'm down with that.",
+      'ja',
+      undefined,
+      ['adverb', 'noun', 'prefix'],
+      [
+        { n: 1, pos: 'adverb', text: 'in or towards a low or lower position' },
+        { n: 2, pos: 'prefix', text: 'at or towards the end or the lower or worse part' },
+        { n: 3, pos: 'noun', text: 'small soft feathers' },
+      ],
+    );
+    expect(system).toContain('辞書に載っている品詞: adverb, noun\n');
+    expect(system).not.toContain('prefix');
+    expect(system).toContain('[1] (adverb)');
+    expect(system).toContain('[3] (noun)');
+    expect(system).not.toContain('[2]');
+  });
+});
+

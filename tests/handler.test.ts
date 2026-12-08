@@ -102,7 +102,7 @@ describe('handleRequest', () => {
     const d = deps({
       callAi: async (p: AnthropicParams) => {
         users.push(p.user);
-        return 'ok';
+        return '説明: ok';
       },
     });
     await handleRequest({ type: 'explainSelection', selection: 'take', context: "I'm gonna take", after: ['a rain check.'] }, d);
@@ -219,9 +219,9 @@ describe('handleRequest', () => {
     const setCached = vi.fn(async () => {});
     const res = await handleRequest(
       { type: 'explainSelection', selection: 'word', context: 'a word' },
-      deps({ getWordInfo: async () => { throw new Error('offline'); }, setCached }),
+      deps({ getWordInfo: async () => { throw new Error('offline'); }, callAi: async () => '説明: AI_RESULT', setCached }),
     );
-    expect(res).toEqual({ ok: true, text: 'AI_RESULT' });
+    expect(res).toEqual({ ok: true, text: '説明: AI_RESULT' });
     expect(setCached).not.toHaveBeenCalled();
   });
 
@@ -236,13 +236,13 @@ describe('handleRequest', () => {
           getWordInfo: () => new Promise(() => {}),
           callAi: async (p: AnthropicParams) => {
             system = p.system;
-            return 'ok';
+            return '説明: ok';
           },
           setCached,
         }),
       );
       await vi.advanceTimersByTimeAsync(5000);
-      expect(await pending).toEqual({ ok: true, text: 'ok' });
+      expect(await pending).toEqual({ ok: true, text: '説明: ok' });
       expect(system).not.toContain('辞書に載っている品詞:');
       expect(system).not.toContain('Cambridge 辞書の英語の定義の候補');
       expect(setCached).not.toHaveBeenCalled();
@@ -299,10 +299,10 @@ describe('handleRequest', () => {
     const setCached = vi.fn(async () => {});
     const res = await handleRequest(
       { type: 'explainSelection', selection: 'word', context: 'a word' },
-      deps({ getWordInfo: async () => ({ ipa: null, audioUrl: null }), setCached }),
+      deps({ getWordInfo: async () => ({ ipa: null, audioUrl: null }), callAi: async () => 'Adj.: 語 | a word\n説明: ok', setCached }),
     );
-    expect(res).toEqual({ ok: true, text: 'AI_RESULT' });
-    expect(setCached).toHaveBeenCalledWith(expect.any(String), 'AI_RESULT');
+    expect(res).toEqual({ ok: true, text: 'Adj.: 語 | a word\n説明: ok' });
+    expect(setCached).toHaveBeenCalledWith(expect.any(String), 'Adj.: 語 | a word\n説明: ok');
   });
 
   it('辞書に定義が無ければ候補を渡さず、応答もそのまま', async () => {
@@ -319,6 +319,33 @@ describe('handleRequest', () => {
     );
     expect(system).not.toContain('Cambridge 辞書の英語の定義の候補');
     expect(res).toEqual({ ok: true, text: 'N[C]: 語 | a unit of language' });
+  });
+
+  it('1単語の解説で形式を無視した断り文が返ったら聞き直し、形式どおりの応答を保存して返す', async () => {
+    const setCached = vi.fn(async () => {});
+    const callAi = vi
+      .fn<HandlerDeps['callAi']>()
+      .mockResolvedValueOnce("I'm sorry, but I can't follow the output format this request requires.")
+      .mockResolvedValueOnce('Adv.: 下へ | [1]\n説明: 賛成だという意味。');
+    const res = await handleRequest(
+      { type: 'explainSelection', selection: 'down', context: "I'm down with that." },
+      deps({ callAi, setCached, getWordInfo: async () => ({ ipa: null, audioUrl: null, pos: ['adverb'] }) }),
+    );
+    expect(callAi).toHaveBeenCalledTimes(2);
+    expect(res).toEqual({ ok: true, text: 'Adv.: 下へ | [1]\n説明: 賛成だという意味。' });
+    expect(setCached).toHaveBeenCalledWith(expect.any(String), 'Adv.: 下へ | [1]\n説明: 賛成だという意味。');
+  });
+
+  it('聞き直しても形式どおりでなければ、断り文を意味として返さず保存もしない', async () => {
+    const setCached = vi.fn(async () => {});
+    const callAi = vi.fn<HandlerDeps['callAi']>(async () => "I'm sorry, but I can't follow the output format.");
+    const res = await handleRequest(
+      { type: 'explainSelection', selection: 'down', context: "I'm down with that." },
+      deps({ callAi, setCached, getWordInfo: async () => ({ ipa: null, audioUrl: null, pos: ['adverb'] }) }),
+    );
+    expect(callAi).toHaveBeenCalledTimes(2);
+    expect(res).toEqual({ ok: false, code: 'UNKNOWN', error: expect.stringContaining('形式') });
+    expect(setCached).not.toHaveBeenCalled();
   });
 
   it('handles lookupWord without an API key and returns word info', async () => {
@@ -433,13 +460,13 @@ describe('handleRequest', () => {
 describe('subscription routing', () => {
   it.each(['ping', 'translateLine', 'explainSentence', 'explainSelection'] as const)('routes %s without API key and never passes it to native', async type => {
     const callAi = vi.fn();
-    const callSubscription = vi.fn<HandlerDeps['callSubscription']>(async () => 'NATIVE');
+    const callSubscription = vi.fn<HandlerDeps['callSubscription']>(async () => '説明: NATIVE');
     const res = await handleRequest(
       { type, text: 'Hi', selection: 'Hi', context: 'Hi' },
       deps({ getSettings: async () => ({ ...DEFAULT_SETTINGS, provider: 'claude-subscription' }), callAi, callSubscription }),
       { tabId: 42 },
     );
-    expect(res).toEqual({ ok: true, text: 'NATIVE' });
+    expect(res).toEqual({ ok: true, text: '説明: NATIVE' });
     expect(callAi).not.toHaveBeenCalled();
     expect(callSubscription.mock.calls[0]![0]).not.toHaveProperty('apiKey');
     expect(callSubscription).toHaveBeenCalledWith(expect.any(Object), expect.objectContaining({ tabId: 42, kind: type === 'translateLine' ? 'translation' : 'interactive' }));

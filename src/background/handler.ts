@@ -7,7 +7,7 @@ import type { NativeParams, NativeContext } from './nativeClient';
 import { makeCacheKey } from './cache';
 import { AiError, type AnthropicParams } from './aiClient';
 import { dictionaryHeadword, isSingleWord, verbBaseCandidates, type DefinitionGroup, type WordInfo } from '../shared/dictionary';
-import { stripVerbBaseLine, verbBaseLine } from '../shared/explanation';
+import { parseExplanation, stripVerbBaseLine, verbBaseLine } from '../shared/explanation';
 import { applyGrammarCodes, numberDefinitions, resolveDefinitionRefs } from '../shared/definitionRefs';
 import type {
   RequestMessage,
@@ -87,6 +87,15 @@ function verbBaseDefinitions(base: { word: string; info: WordInfo }): Definition
   return (base.info.definitions ?? [])
     .filter((g) => isVerbPos(g.pos))
     .map((g) => ({ pos: `verb (${base.word})`, defs: g.defs }));
+}
+
+/**
+ * 1単語の解説の応答が決めた形式（品詞行か「説明:」の行）になっているか。
+ * AI が指示を満たせないと判断すると、形式を無視した断り文（"I'm sorry, but I can't follow the
+ * output format …"）を返すことがある。それを意味として表示・保存しないために見る。
+ */
+function isWordExplanationFormatted(raw: string): boolean {
+  return parseExplanation(raw).senses.length > 0 || /^\s*説明\s*[:：]/m.test(raw);
 }
 
 /**
@@ -204,12 +213,18 @@ export async function handleRequest(
           ? buildSentenceMeaningPrompt(req.text, settings.explanationLanguage, req)
           : buildExplanationPrompt(req.selection, req.context, settings.explanationLanguage, req, dictionary?.pos, candidates, verbBase?.word);
 
-    const raw = await call({
-      model: settings.model,
-      system: prompt.system,
-      user: prompt.user,
-    });
+    const params = { model: settings.model, system: prompt.system, user: prompt.user };
+    let raw = await call(params);
     ensureCurrent();
+    // 1単語の解説で形式を無視した応答（断り文など）が返ったら1回だけ聞き直す。
+    // それでも形式どおりでなければ、意味として表示も保存もせずエラーにする。
+    if (needsDictionary && !isWordExplanationFormatted(raw)) {
+      raw = await call(params);
+      ensureCurrent();
+      if (!isWordExplanationFormatted(raw)) {
+        throw new AiError('UNKNOWN', 'AI が解説の形式で答えませんでした。もう一度クリックしてください。');
+      }
+    }
     // AI が選んだ定義の番号を Cambridge の原文に、名詞・動詞のコード（C/U・I/T）を Cambridge の
     // 文法コードに差し替えてから保存する（辞書に無ければそのまま）。
     // 「原形: soil」の行は、渡した原形と一致するときだけ先頭に整えて残す（content がリンク先に使う）。

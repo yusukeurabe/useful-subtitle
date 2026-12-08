@@ -123,7 +123,26 @@ function verbBaseRule(selection: string, verbBase: string | undefined): string {
  * incremental" の incremental（辞書では形容詞のみ）を名詞 N[C/U] として返した。
  * 辞書の品詞が取れたときはそれを渡し、取れないときも文脈から品詞を作らないよう指示する。
  */
-function partOfSpeechRule(dictionaryPos: string[] | undefined, verbBase?: string): string {
+/** 品詞コード（N・V・Adj. …）に当てはめられる辞書の品詞名。prefix・suffix・number などは当てはまらない。 */
+const CODED_POS = /^(?:(?:plural |auxiliary |modal |phrasal )?(?:noun|verb)|adjective|adverb|preposition|conjunction|pronoun|(?:pre)?determiner|exclamation|interjection)$/i;
+
+/**
+ * 辞書の品詞のうち、品詞コードに当てはめられるものだけを残す（"preposition, adverb" は部分ごとに見る）。
+ * down の辞書には prefix があり、コードの無い品詞まで「この品詞だけで書く」と渡すと、指示を満たせず
+ * AI が形式ごと拒否して英語の断り文を返した（I can't follow the output format …）。
+ */
+export function codedPartsOfSpeech(pos: string): string | null {
+  const parts = pos
+    .split(/\s*,\s*/)
+    .map((p) => p.trim())
+    .filter((p) => CODED_POS.test(p));
+  return parts.length > 0 ? parts.join(', ') : null;
+}
+
+function partOfSpeechRule(rawDictionaryPos: string[] | undefined, verbBase?: string): string {
+  const dictionaryPos = [
+    ...new Set((rawDictionaryPos ?? []).map(codedPartsOfSpeech).filter((p): p is string => p !== null)),
+  ];
   const base =
     '品詞は英英辞典に見出し語として載っている品詞だけにする。' +
     '文脈で別の品詞のように使われていても、辞書に無い品詞の行は作らず、その使われ方は説明行で補足する。\n';
@@ -142,10 +161,12 @@ function partOfSpeechRule(dictionaryPos: string[] | undefined, verbBase?: string
  * 番号はバックグラウンドで原文に差し替える（resolveDefinitionRefs）。候補が無ければ何も足さない。
  */
 function definitionCandidatesRule(candidates: NumberedDefinition[] | undefined): string {
-  if (!candidates || candidates.length === 0) return '';
+  // 品詞コードの無い品詞（prefix など）の定義は候補に出さない（番号は通し番号のまま）。
+  const usable = (candidates ?? []).filter((c) => codedPartsOfSpeech(c.pos.replace(/\s*\(.*\)$/, '')) !== null);
+  if (usable.length === 0) return '';
   return (
     'Cambridge 辞書の英語の定義の候補:\n' +
-    candidates.map((c) => `[${c.n}] (${c.pos}) ${c.text}`).join('\n') +
+    usable.map((c) => `[${c.n}] (${c.pos}) ${c.text}`).join('\n') +
     '\n' +
     '英語の定義は、その品詞行の日本語訳と同じ意味の候補があれば、定義の文は書かずに番号だけを [番号] の形で書く' +
     '（1行に番号は1つだけ。複数の番号を並べない）。品詞の合わない候補は選ばない。' +
