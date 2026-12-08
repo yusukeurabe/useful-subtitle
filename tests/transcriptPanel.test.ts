@@ -1773,3 +1773,189 @@ describe('createTranscriptPanel — 開閉トグルと開閉通知', () => {
     expect(panel.occupiedRect()).toBeNull();
   });
 });
+
+describe('字幕履歴の検索', () => {
+  let panel: TranscriptPanel | null = null;
+  afterEach(() => { panel?.destroy(); panel = null; });
+
+  function sh(): ShadowRoot { return document.getElementById(HOST_ID)!.shadowRoot!; }
+  function input(): HTMLInputElement { return sh().querySelector<HTMLInputElement>('.search input')!; }
+  function count(): HTMLElement { return sh().querySelector<HTMLElement>('.search .count')!; }
+  function type(q: string): void {
+    input().value = q;
+    input().dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  function key(k: string, shift = false): KeyboardEvent {
+    const e = new KeyboardEvent('keydown', { key: k, shiftKey: shift, bubbles: true, composed: true, cancelable: true });
+    input().dispatchEvent(e);
+    return e;
+  }
+  function setup(lines: string[]): HTMLDivElement[] {
+    document.body.replaceChildren();
+    panel = createTranscriptPanel({ onSeek: () => {} });
+    lines.forEach((english, i) => panel!.append({ id: i + 1, english, videoTime: (i + 1) * 10 }));
+    const rows = Array.from(sh().querySelectorAll<HTMLDivElement>('.row'));
+    rows.forEach((r) => { r.scrollIntoView = vi.fn(); });
+    return rows;
+  }
+
+  it('未入力では件数と移動ボタンを出さない', () => {
+    setup(['I run', 'walk']);
+    expect(sh().querySelector('.search')!.classList.contains('has-query')).toBe(false);
+  });
+
+  it('入力すると一番新しい一致を選んでスクロールし、件数を n/m で出す', () => {
+    const rows = setup(['I run', 'walk', 'they RUN and run']);
+    type('run');
+    expect(sh().querySelector('.search')!.classList.contains('has-query')).toBe(true);
+    expect(count().textContent).toBe('3/3');
+    expect(rows[2].scrollIntoView).toHaveBeenCalledWith({ block: 'center' });
+  });
+
+  it('Enter で次（端で先頭へ）、Shift+Enter で前、ボタンでも動く', () => {
+    const rows = setup(['I run', 'walk', 'run']);
+    type('run');
+    expect(count().textContent).toBe('2/2');
+    key('Enter');
+    expect(count().textContent).toBe('1/2');
+    expect(rows[0].scrollIntoView).toHaveBeenCalledWith({ block: 'center' });
+    key('Enter', true);
+    expect(count().textContent).toBe('2/2');
+    sh().querySelector<HTMLButtonElement>('.search .prev')!.click();
+    expect(count().textContent).toBe('1/2');
+    // ボタンの後も入力欄にフォーカスを戻す（ボタンにフォーカスが残るとキーがサイトのショートカットへ届く）。
+    expect(sh().activeElement).toBe(input());
+    input().blur();
+    sh().querySelector<HTMLButtonElement>('.search .next')!.click();
+    expect(count().textContent).toBe('2/2');
+    expect(sh().activeElement).toBe(input());
+  });
+
+  it('一致箇所を単語 span をまたいで塗り、曲がった引用符の一致も選択中として塗る', () => {
+    class FakeHighlight {
+      ranges: AbstractRange[] = [];
+      add(r: AbstractRange): void { this.ranges.push(r); }
+    }
+    const g = globalThis as unknown as Record<string, unknown>;
+    const had = { CSS: 'CSS' in g, Highlight: 'Highlight' in g, StaticRange: 'StaticRange' in g };
+    const saved = { CSS: g.CSS, Highlight: g.Highlight, StaticRange: g.StaticRange };
+    const highlights = new Map<string, FakeHighlight>();
+    g.CSS = { highlights };
+    g.Highlight = FakeHighlight;
+    if (typeof g.StaticRange === 'undefined') {
+      g.StaticRange = class {
+        startContainer: Node; startOffset: number; endContainer: Node; endOffset: number;
+        constructor(init: StaticRangeInit) {
+          this.startContainer = init.startContainer; this.startOffset = init.startOffset;
+          this.endContainer = init.endContainer; this.endOffset = init.endOffset;
+        }
+      };
+    }
+    const textOf = (r: AbstractRange): string => {
+      const live = document.createRange();
+      live.setStart(r.startContainer, r.startOffset);
+      live.setEnd(r.endContainer, r.endOffset);
+      return live.toString();
+    };
+    try {
+      setup(['Look up there', 'I don’t know']);
+      type('look up');
+      const current = highlights.get('us-search-current')!;
+      expect(current.ranges).toHaveLength(1);
+      // 一致が多くても DOM 変更のたびに更新され続けないよう、生きた Range ではなく StaticRange で塗る。
+      expect(current.ranges[0]).toBeInstanceOf(g.StaticRange as new (...a: never[]) => unknown);
+      expect(textOf(current.ranges[0])).toBe('Look up');
+      type("don't");
+      expect(highlights.get('us-search-current')!.ranges.map(textOf)).toEqual(['don’t']);
+      expect(highlights.get('us-search-hit')!.ranges).toHaveLength(0);
+    } finally {
+      panel?.destroy();
+      panel = null;
+      for (const k of ['CSS', 'Highlight', 'StaticRange'] as const) {
+        if (had[k]) g[k] = saved[k]; else delete g[k];
+      }
+    }
+  });
+
+  it('一致なしは 0件', () => {
+    setup(['I run']);
+    type('zzz');
+    expect(count().textContent).toBe('0件');
+  });
+
+  it('× と Esc で検索を消す', () => {
+    setup(['I run']);
+    type('run');
+    sh().querySelector<HTMLButtonElement>('.search .clear-search')!.click();
+    expect(input().value).toBe('');
+    expect(sh().querySelector('.search')!.classList.contains('has-query')).toBe(false);
+    type('run');
+    key('Escape');
+    expect(input().value).toBe('');
+  });
+
+  it('検索中に字幕が増えると件数が増え、選択中の一致とスクロールはそのまま', () => {
+    const rows = setup(['I run', 'run']);
+    type('run');
+    key('Enter'); // 1/2（先頭行）を選ぶ
+    (rows[0].scrollIntoView as ReturnType<typeof vi.fn>).mockClear();
+    panel!.append({ id: 9, english: 'run again', videoTime: 100 });
+    expect(count().textContent).toBe('1/3');
+    expect(rows[0].scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it('全消去で 0件になり、検索語は残る', () => {
+    setup(['I run']);
+    type('run');
+    panel!.clear();
+    expect(input().value).toBe('run');
+    expect(count().textContent).toBe('0件');
+  });
+
+  it('入力欄のキーはページ（サイトのショートカット）へ伝えない', () => {
+    setup(['I run']);
+    const onDoc = vi.fn();
+    document.addEventListener('keydown', onDoc);
+    try {
+      key(' ');
+      key('f');
+      expect(onDoc).not.toHaveBeenCalled();
+    } finally { document.removeEventListener('keydown', onDoc); }
+  });
+
+  it('一致へ移動したら追従スクロールを止める（再生が進んでも勝手に戻らない）', () => {
+    const rows = setup(['I run', 'walk', 'talk']);
+    type('run');
+    (rows[2].scrollIntoView as ReturnType<typeof vi.fn>).mockClear();
+    panel!.updateActiveByTime(30);
+    expect(rows[2].scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it('一致へ移動したスクロールのこだまで追従が再開しない', () => {
+    const rows = setup(['I run', 'walk', 'talk']);
+    const list = sh().querySelector<HTMLDivElement>('.list')!;
+    rows[0].scrollIntoView = vi.fn(() => { list.scrollTop = 40; });
+    type('run');
+    list.dispatchEvent(new Event('scroll'));
+    panel!.updateActiveByTime(30);
+    expect(rows[2].scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it('日本語入力の変換中の Enter は検索の移動に使わない', () => {
+    setup(['I run', 'walk', 'run']);
+    type('run');
+    expect(count().textContent).toBe('2/2');
+    input().dispatchEvent(new KeyboardEvent('keydown', {
+      key: 'Enter', isComposing: true, bubbles: true, composed: true, cancelable: true,
+    }));
+    expect(count().textContent).toBe('2/2');
+  });
+
+  it('全消去の後に一致する字幕が増えると、一番新しい一致を選ぶ', () => {
+    setup(['I run']);
+    type('run');
+    panel!.clear();
+    panel!.append({ id: 10, english: 'run here and run there', videoTime: 100 });
+    expect(count().textContent).toBe('2/2');
+  });
+});

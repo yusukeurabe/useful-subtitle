@@ -1,7 +1,8 @@
 import { tokenizeLine } from '../shared/tokenize';
 import type { WordSense } from '../shared/explanation';
 import { cambridgeUrl, formatIpaForDisplay } from '../shared/dictionary';
-import { createCloseIcon, createSpeakerButton, createTrashIcon } from './icons';
+import { createChevronDownIcon, createChevronUpIcon, createCloseIcon, createSearchIcon, createSpeakerButton, createTrashIcon } from './icons';
+import { findMatches, stepMatch, type SearchMatch } from './transcriptSearch';
 import { isYouTube } from './site';
 import { pickNeighbors } from './captionContext';
 import type { CaptionNeighbors } from '../shared/types';
@@ -186,6 +187,35 @@ const STYLES = `
 }
 .header .actions button:hover { background: rgba(255, 255, 255, 0.18); color: #fff; }
 .header .actions button:focus-visible { outline: 2px solid #8ab4ff; outline-offset: 2px; }
+/* ヘッダー直下の検索バー。未入力では件数・移動ボタン・×を隠す（.has-query で出す）。 */
+.search {
+  flex: 0 0 auto; display: flex; align-items: center; gap: 4px;
+  padding: 6px 10px 6px 12px; border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+.search .field { position: relative; flex: 1 1 auto; min-width: 0; display: flex; align-items: center; }
+.search .field svg { position: absolute; left: 8px; color: rgba(255, 255, 255, 0.55); pointer-events: none; }
+.search input {
+  width: 100%; box-sizing: border-box; padding: 5px 8px 5px 27px;
+  border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08); color: #f3f3f3; outline: none; text-shadow: none;
+  font: inherit; font-size: 12px; line-height: 1.3;
+}
+.search input::-webkit-search-cancel-button { -webkit-appearance: none; display: none; }
+.search input::placeholder { color: rgba(255, 255, 255, 0.45); }
+.search input:focus { border-color: #8ab4ff; background: rgba(255, 255, 255, 0.12); }
+.search .count { flex: none; min-width: 34px; text-align: center; font-size: 11px; color: rgba(255, 255, 255, 0.7); font-variant-numeric: tabular-nums; }
+.search button {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 24px; height: 24px; padding: 0; border: none; border-radius: 50%;
+  background: transparent; color: #ddd; cursor: pointer;
+}
+.search button:hover { background: rgba(255, 255, 255, 0.16); color: #fff; }
+.search button:disabled { opacity: 0.35; cursor: default; background: transparent; }
+.search button:focus-visible { outline: 2px solid #8ab4ff; outline-offset: 1px; }
+.search:not(.has-query) .count, .search:not(.has-query) button { display: none; }
+/* 一致箇所の塗り（CSS Custom Highlight API）。全一致は薄い橙（ホバー中の単語の薄い黄と見分ける）、選択中の一致は濃い橙。 */
+::highlight(us-search-hit) { background-color: rgba(255, 140, 0, 0.35); color: #fff; }
+::highlight(us-search-current) { background-color: #ff9f1a; color: #111; }
 .list { flex: 1 1 auto; overflow-y: auto; padding: 6px 0; }
 .row {
   position: relative;
@@ -384,6 +414,33 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
   }
   actions.append(closeButton);
   header.append(title, actions);
+  // --- 検索バー（ヘッダー直下）---
+  const searchBar = document.createElement('div');
+  searchBar.className = 'search';
+  const searchField = document.createElement('label');
+  searchField.className = 'field';
+  const searchInput = document.createElement('input');
+  searchInput.type = 'search';
+  searchInput.placeholder = 'Search subtitles';
+  searchInput.setAttribute('aria-label', 'Search subtitles');
+  searchInput.autocomplete = 'off';
+  searchInput.spellcheck = false;
+  searchField.append(createSearchIcon(), searchInput);
+  const searchCount = document.createElement('span');
+  searchCount.className = 'count';
+  const makeSearchButton = (cls: string, icon: SVGSVGElement, label: string): HTMLButtonElement => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = cls;
+    b.title = label;
+    b.setAttribute('aria-label', label);
+    b.append(icon);
+    return b;
+  };
+  const prevButton = makeSearchButton('prev', createChevronUpIcon(), 'Previous match (Shift+Enter)');
+  const nextButton = makeSearchButton('next', createChevronDownIcon(), 'Next match (Enter)');
+  const clearSearchButton = makeSearchButton('clear-search', createCloseIcon(12), 'Clear search (Esc)');
+  searchBar.append(searchField, searchCount, prevButton, nextButton, clearSearchButton);
   const list = document.createElement('div');
   list.className = 'list';
   // 上へ遡って読んでいる間など、再生中の行が見えていないときに出す「再生中の行へ戻る」ボタン。
@@ -391,7 +448,7 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
   jumpButton.type = 'button';
   jumpButton.className = 'jump';
   jumpButton.title = 'Jump to the subtitle now playing';
-  panel.append(header, list, jumpButton);
+  panel.append(header, searchBar, list, jumpButton);
   panelHost.appendChild(panel);
   shadow.appendChild(panelHost);
 
@@ -1021,6 +1078,7 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
       renderWords(existing.entry, existing.row, existing.en);
       jaById.get(entry.id)!.textContent = '';
       followBottom();
+      if (searchInput.value.trim()) recomputeSearch(false);
       return;
     }
     entry = { ...entry };
@@ -1083,6 +1141,7 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
       list.insertBefore(row, rows[index].el);
       rows.splice(index, 0, { videoTime: entry.videoTime, el: row, entry });
     }
+    if (searchInput.value.trim()) recomputeSearch(false);
   }
 
   function renderWords(entry: TranscriptEntry, row: HTMLDivElement, en: HTMLDivElement): void {
@@ -1118,6 +1177,143 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
       en.appendChild(wspan);
     }
   }
+
+  // --- 字幕履歴の検索 ---
+  // 一致は「行（rows の並び）× その行の .en 内の位置」。塗りは CSS Custom Highlight API で行い、
+  // 単語 span の DOM は変えない（ホバー解説の仕掛けをそのまま使えるように）。
+  let searchMatches: SearchMatch[] = [];
+  let searchIndex = -1;
+  const highlights = (globalThis as { CSS?: { highlights?: Map<string, unknown> } }).CSS?.highlights;
+  const HighlightCtor = (globalThis as { Highlight?: new () => { add(range: AbstractRange): unknown } }).Highlight;
+
+  const enOf = (el: HTMLDivElement): HTMLElement | null => el.querySelector<HTMLElement>('.en');
+
+  /**
+   * .en 内の英文の位置 [start, end) を、テキストノードをたどって StaticRange にする。
+   * 生きた Range は DOM が変わるたびに更新され続けるので、一致が多いときに重くならないよう StaticRange を使う。
+   */
+  const rangeIn = (en: HTMLElement, start: number, end: number): StaticRange | null => {
+    const walker = document.createTreeWalker(en, NodeFilter.SHOW_TEXT);
+    let startContainer: Text | null = null;
+    let startOffset = 0;
+    let pos = 0;
+    for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+      const len = node.data.length;
+      if (!startContainer && start < pos + len) {
+        startContainer = node;
+        startOffset = start - pos;
+      }
+      if (startContainer && end <= pos + len) {
+        return new StaticRange({ startContainer, startOffset, endContainer: node, endOffset: end - pos });
+      }
+      pos += len;
+    }
+    return null;
+  };
+
+  const paintSearch = (): void => {
+    if (!highlights || !HighlightCtor || typeof StaticRange === 'undefined') return;
+    const hit: StaticRange[] = [];
+    const current: StaticRange[] = [];
+    searchMatches.forEach((m, i) => {
+      const en = rows[m.row] ? enOf(rows[m.row].el) : null;
+      const r = en ? rangeIn(en, m.start, m.end) : null;
+      if (r) (i === searchIndex ? current : hit).push(r);
+    });
+    // 一致が多い（短い語で長い履歴を検索した）ときに引数の上限を超えないよう、展開せず 1 つずつ加える。
+    const hitHl = new HighlightCtor();
+    for (const r of hit) hitHl.add(r);
+    const currentHl = new HighlightCtor();
+    for (const r of current) currentHl.add(r);
+    highlights.set('us-search-hit', hitHl);
+    highlights.set('us-search-current', currentHl);
+  };
+
+  const updateSearchUi = (): void => {
+    const hasQuery = searchInput.value.trim() !== '';
+    searchBar.classList.toggle('has-query', hasQuery);
+    searchCount.textContent = searchMatches.length === 0 ? '0件' : `${searchIndex + 1}/${searchMatches.length}`;
+    prevButton.disabled = nextButton.disabled = searchMatches.length === 0;
+  };
+
+  /** 選択中の一致の行を見える位置へ出す。再生への追従は止める（すぐ再生中の行へ引き戻されないように）。 */
+  const revealCurrentMatch = (): void => {
+    const m = searchMatches[searchIndex];
+    if (!m) return;
+    following = false;
+    rows[m.row]?.el.scrollIntoView?.({ block: 'center' });
+    lastAutoScrollTop = list.scrollTop;
+    updateJumpButton();
+  };
+
+  /**
+   * 一致を計算し直す。jumpToLatest=true（入力時）は一番新しい一致を選んでスクロールする。
+   * false（字幕の追加・更新時）は選択中の一致の行要素と位置を保ち、スクロールしない。
+   */
+  const recomputeSearch = (jumpToLatest: boolean): void => {
+    const prev = searchMatches[searchIndex];
+    const prevEl = prev ? rows[prev.row]?.el : undefined;
+    searchMatches = findMatches(rows.map((r) => enOf(r.el)?.textContent ?? ''), searchInput.value);
+    if (jumpToLatest) {
+      searchIndex = searchMatches.length - 1;
+    } else if (searchMatches.length === 0) {
+      searchIndex = -1;
+    } else if (!prev) {
+      // 未選択（0件だった・全消去の後など）から一致が出たら、入力時と同じく一番新しい一致を選ぶ。
+      searchIndex = searchMatches.length - 1;
+    } else {
+      const same = searchMatches.findIndex((m) => rows[m.row].el === prevEl && m.start === prev.start);
+      searchIndex = same !== -1 ? same : Math.min(Math.max(searchIndex, 0), searchMatches.length - 1);
+    }
+    updateSearchUi();
+    paintSearch();
+    if (jumpToLatest) revealCurrentMatch();
+  };
+
+  const stepSearch = (dir: 1 | -1): void => {
+    searchIndex = stepMatch(searchIndex, searchMatches.length, dir);
+    updateSearchUi();
+    paintSearch();
+    revealCurrentMatch();
+  };
+
+  const clearSearch = (): void => {
+    searchInput.value = '';
+    recomputeSearch(false);
+  };
+
+  searchInput.addEventListener('input', () => recomputeSearch(true));
+  // 入力欄のキーはページへ伝えない。伝わると YouTube / Prime のショートカット
+  // （スペースで一時停止・f で全画面・矢印でシークなど）が文字入力のたびに動いてしまう。
+  for (const type of ['keydown', 'keyup', 'keypress'] as const) {
+    searchInput.addEventListener(type, (e) => e.stopPropagation());
+  }
+  searchInput.addEventListener('keydown', (e) => {
+    // 日本語入力の変換中の Enter（確定）・Esc（取り消し）は検索の操作にしない。
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      stepSearch(e.shiftKey ? -1 : 1);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      hideHoverPopup();
+      clearSearch();
+    }
+  });
+  // 移動ボタンの後も入力欄にフォーカスを戻す（ボタンに残るとキーがサイトのショートカットへ届く）。
+  prevButton.addEventListener('click', () => {
+    stepSearch(-1);
+    searchInput.focus();
+  });
+  nextButton.addEventListener('click', () => {
+    stepSearch(1);
+    searchInput.focus();
+  });
+  clearSearchButton.addEventListener('click', () => {
+    clearSearch();
+    searchInput.focus();
+  });
+  updateSearchUi();
 
   function followBottom(): void {
     // 追従中のときだけ最下部へ送る（履歴を遡って読んでいる間は勝手に飛ばさない）。
@@ -1167,6 +1363,7 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
     following = true; // 新しい作品は最下部へ追従させる
     lastAutoScrollTop = -1;
     updateJumpButton();
+    recomputeSearch(false);
   }
 
   // --- マウント & 全画面追従 ---
@@ -1204,6 +1401,8 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
     window.removeEventListener('resize', clampReopen);
     window.removeEventListener('resize', syncTopOffset);
     hideHoverPopup(false);
+    highlights?.delete('us-search-hit');
+    highlights?.delete('us-search-current');
     host.remove();
     jaById.clear();
     clearRowDwell();
