@@ -19,7 +19,8 @@ const STORAGE_PREFIX = 'cache:';
 // v8: 名詞・動詞のコード（C/U・I/T）を Cambridge の文法コードに差し替えるようにした。
 // v9: hull's などは見出し語（hull）で辞書を引き、その旨をプロンプトで伝えるようにした。
 // v10: soiled など活用形が別品詞の見出し語の語は、原形の動詞（soil）の辞書も渡し、文脈で動詞なら動詞として書かせる。
-const EXPLANATION_PROMPT_VERSION = 'v10';
+// v11: 品詞コードの無い辞書の品詞（down の prefix など）をプロンプトに渡さない（渡すと AI が形式ごと断った）。
+const EXPLANATION_PROMPT_VERSION = 'v11';
 
 /**
  * explainSentence プロンプトのバージョン。v1 は前後の字幕を渡す前の形式（バージョン欄なし）。
