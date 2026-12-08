@@ -1823,8 +1823,58 @@ describe('字幕履歴の検索', () => {
     expect(count().textContent).toBe('2/2');
     sh().querySelector<HTMLButtonElement>('.search .prev')!.click();
     expect(count().textContent).toBe('1/2');
+    // ボタンの後も入力欄にフォーカスを戻す（ボタンにフォーカスが残るとキーがサイトのショートカットへ届く）。
+    expect(sh().activeElement).toBe(input());
+    input().blur();
     sh().querySelector<HTMLButtonElement>('.search .next')!.click();
     expect(count().textContent).toBe('2/2');
+    expect(sh().activeElement).toBe(input());
+  });
+
+  it('一致箇所を単語 span をまたいで塗り、曲がった引用符の一致も選択中として塗る', () => {
+    class FakeHighlight {
+      ranges: AbstractRange[] = [];
+      add(r: AbstractRange): void { this.ranges.push(r); }
+    }
+    const g = globalThis as unknown as Record<string, unknown>;
+    const had = { CSS: 'CSS' in g, Highlight: 'Highlight' in g, StaticRange: 'StaticRange' in g };
+    const saved = { CSS: g.CSS, Highlight: g.Highlight, StaticRange: g.StaticRange };
+    const highlights = new Map<string, FakeHighlight>();
+    g.CSS = { highlights };
+    g.Highlight = FakeHighlight;
+    if (typeof g.StaticRange === 'undefined') {
+      g.StaticRange = class {
+        startContainer: Node; startOffset: number; endContainer: Node; endOffset: number;
+        constructor(init: StaticRangeInit) {
+          this.startContainer = init.startContainer; this.startOffset = init.startOffset;
+          this.endContainer = init.endContainer; this.endOffset = init.endOffset;
+        }
+      };
+    }
+    const textOf = (r: AbstractRange): string => {
+      const live = document.createRange();
+      live.setStart(r.startContainer, r.startOffset);
+      live.setEnd(r.endContainer, r.endOffset);
+      return live.toString();
+    };
+    try {
+      setup(['Look up there', 'I don’t know']);
+      type('look up');
+      const current = highlights.get('us-search-current')!;
+      expect(current.ranges).toHaveLength(1);
+      // 一致が多くても DOM 変更のたびに更新され続けないよう、生きた Range ではなく StaticRange で塗る。
+      expect(current.ranges[0]).toBeInstanceOf(g.StaticRange as new (...a: never[]) => unknown);
+      expect(textOf(current.ranges[0])).toBe('Look up');
+      type("don't");
+      expect(highlights.get('us-search-current')!.ranges.map(textOf)).toEqual(['don’t']);
+      expect(highlights.get('us-search-hit')!.ranges).toHaveLength(0);
+    } finally {
+      panel?.destroy();
+      panel = null;
+      for (const k of ['CSS', 'Highlight', 'StaticRange'] as const) {
+        if (had[k]) g[k] = saved[k]; else delete g[k];
+      }
+    }
   });
 
   it('一致なしは 0件', () => {

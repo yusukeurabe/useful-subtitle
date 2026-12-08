@@ -213,8 +213,8 @@ const STYLES = `
 .search button:disabled { opacity: 0.35; cursor: default; background: transparent; }
 .search button:focus-visible { outline: 2px solid #8ab4ff; outline-offset: 1px; }
 .search:not(.has-query) .count, .search:not(.has-query) button { display: none; }
-/* 一致箇所の塗り（CSS Custom Highlight API）。選択中の一致は濃い橙。 */
-::highlight(us-search-hit) { background-color: rgba(255, 214, 102, 0.38); color: #fff; }
+/* 一致箇所の塗り（CSS Custom Highlight API）。全一致は薄い橙（ホバー中の単語の薄い黄と見分ける）、選択中の一致は濃い橙。 */
+::highlight(us-search-hit) { background-color: rgba(255, 140, 0, 0.35); color: #fff; }
 ::highlight(us-search-current) { background-color: #ff9f1a; color: #111; }
 .list { flex: 1 1 auto; overflow-y: auto; padding: 6px 0; }
 .row {
@@ -1184,25 +1184,27 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
   let searchMatches: SearchMatch[] = [];
   let searchIndex = -1;
   const highlights = (globalThis as { CSS?: { highlights?: Map<string, unknown> } }).CSS?.highlights;
-  const HighlightCtor = (globalThis as { Highlight?: new () => { add(range: Range): unknown } }).Highlight;
+  const HighlightCtor = (globalThis as { Highlight?: new () => { add(range: AbstractRange): unknown } }).Highlight;
 
   const enOf = (el: HTMLDivElement): HTMLElement | null => el.querySelector<HTMLElement>('.en');
 
-  /** .en 内の英文の位置 [start, end) を、テキストノードをたどって Range にする。 */
-  const rangeIn = (en: HTMLElement, start: number, end: number): Range | null => {
+  /**
+   * .en 内の英文の位置 [start, end) を、テキストノードをたどって StaticRange にする。
+   * 生きた Range は DOM が変わるたびに更新され続けるので、一致が多いときに重くならないよう StaticRange を使う。
+   */
+  const rangeIn = (en: HTMLElement, start: number, end: number): StaticRange | null => {
     const walker = document.createTreeWalker(en, NodeFilter.SHOW_TEXT);
-    const range = document.createRange();
+    let startContainer: Text | null = null;
+    let startOffset = 0;
     let pos = 0;
-    let startSet = false;
     for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
       const len = node.data.length;
-      if (!startSet && start < pos + len) {
-        range.setStart(node, start - pos);
-        startSet = true;
+      if (!startContainer && start < pos + len) {
+        startContainer = node;
+        startOffset = start - pos;
       }
-      if (startSet && end <= pos + len) {
-        range.setEnd(node, end - pos);
-        return range;
+      if (startContainer && end <= pos + len) {
+        return new StaticRange({ startContainer, startOffset, endContainer: node, endOffset: end - pos });
       }
       pos += len;
     }
@@ -1210,9 +1212,9 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
   };
 
   const paintSearch = (): void => {
-    if (!highlights || !HighlightCtor) return;
-    const hit: Range[] = [];
-    const current: Range[] = [];
+    if (!highlights || !HighlightCtor || typeof StaticRange === 'undefined') return;
+    const hit: StaticRange[] = [];
+    const current: StaticRange[] = [];
     searchMatches.forEach((m, i) => {
       const en = rows[m.row] ? enOf(rows[m.row].el) : null;
       const r = en ? rangeIn(en, m.start, m.end) : null;
@@ -1298,8 +1300,15 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
       clearSearch();
     }
   });
-  prevButton.addEventListener('click', () => stepSearch(-1));
-  nextButton.addEventListener('click', () => stepSearch(1));
+  // 移動ボタンの後も入力欄にフォーカスを戻す（ボタンに残るとキーがサイトのショートカットへ届く）。
+  prevButton.addEventListener('click', () => {
+    stepSearch(-1);
+    searchInput.focus();
+  });
+  nextButton.addEventListener('click', () => {
+    stepSearch(1);
+    searchInput.focus();
+  });
   clearSearchButton.addEventListener('click', () => {
     clearSearch();
     searchInput.focus();
