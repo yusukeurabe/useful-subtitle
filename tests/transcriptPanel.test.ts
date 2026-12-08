@@ -1880,4 +1880,32 @@ describe('字幕履歴の検索', () => {
     panel!.updateActiveByTime(30);
     expect(rows[2].scrollIntoView).not.toHaveBeenCalled();
   });
+
+  it('一致へ移動したスクロールのこだまで追従が再開しない', () => {
+    const rows = setup(['I run', 'walk', 'talk']);
+    const list = sh().querySelector<HTMLDivElement>('.list')!;
+    rows[0].scrollIntoView = vi.fn(() => { list.scrollTop = 40; });
+    type('run');
+    list.dispatchEvent(new Event('scroll'));
+    panel!.updateActiveByTime(30);
+    expect(rows[2].scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it('日本語入力の変換中の Enter は検索の移動に使わない', () => {
+    setup(['I run', 'walk', 'run']);
+    type('run');
+    expect(count().textContent).toBe('2/2');
+    input().dispatchEvent(new KeyboardEvent('keydown', {
+      key: 'Enter', isComposing: true, bubbles: true, composed: true, cancelable: true,
+    }));
+    expect(count().textContent).toBe('2/2');
+  });
+
+  it('全消去の後に一致する字幕が増えると、一番新しい一致を選ぶ', () => {
+    setup(['I run']);
+    type('run');
+    panel!.clear();
+    panel!.append({ id: 10, english: 'run here and run there', videoTime: 100 });
+    expect(count().textContent).toBe('2/2');
+  });
 });

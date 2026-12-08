@@ -200,6 +200,7 @@ const STYLES = `
   background: rgba(255, 255, 255, 0.08); color: #f3f3f3; outline: none; text-shadow: none;
   font: inherit; font-size: 12px; line-height: 1.3;
 }
+.search input::-webkit-search-cancel-button { -webkit-appearance: none; display: none; }
 .search input::placeholder { color: rgba(255, 255, 255, 0.45); }
 .search input:focus { border-color: #8ab4ff; background: rgba(255, 255, 255, 0.12); }
 .search .count { flex: none; min-width: 34px; text-align: center; font-size: 11px; color: rgba(255, 255, 255, 0.7); font-variant-numeric: tabular-nums; }
@@ -1234,6 +1235,7 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
     if (!m) return;
     following = false;
     rows[m.row]?.el.scrollIntoView?.({ block: 'center' });
+    lastAutoScrollTop = list.scrollTop;
     updateJumpButton();
   };
 
@@ -1249,10 +1251,11 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
       searchIndex = searchMatches.length - 1;
     } else if (searchMatches.length === 0) {
       searchIndex = -1;
+    } else if (!prev) {
+      // 未選択（0件だった・全消去の後など）から一致が出たら、入力時と同じく一番新しい一致を選ぶ。
+      searchIndex = searchMatches.length - 1;
     } else {
-      const same = prev
-        ? searchMatches.findIndex((m) => rows[m.row].el === prevEl && m.start === prev.start)
-        : -1;
+      const same = searchMatches.findIndex((m) => rows[m.row].el === prevEl && m.start === prev.start);
       searchIndex = same !== -1 ? same : Math.min(Math.max(searchIndex, 0), searchMatches.length - 1);
     }
     updateSearchUi();
@@ -1279,6 +1282,8 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
     searchInput.addEventListener(type, (e) => e.stopPropagation());
   }
   searchInput.addEventListener('keydown', (e) => {
+    // 日本語入力の変換中の Enter（確定）・Esc（取り消し）は検索の操作にしない。
+    if (e.isComposing || e.keyCode === 229) return;
     if (e.key === 'Enter') {
       e.preventDefault();
       stepSearch(e.shiftKey ? -1 : 1);

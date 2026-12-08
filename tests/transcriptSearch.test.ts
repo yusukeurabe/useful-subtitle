@@ -27,6 +27,13 @@ describe('findMatches', () => {
   it('改行などの空白は普通のスペースと同じとみなす', () => {
     expect(findMatches(['look\nup'], 'look up')).toEqual([{ row: 0, start: 0, end: 7 }]);
   });
+  it('開きの曲がった引用符（‘）も \' と同じとみなす', () => {
+    expect(findMatches(['say ‘hi'], "'hi")).toEqual([{ row: 0, start: 4, end: 7 }]);
+  });
+  it('NBSP とタブは普通のスペースと同じとみなす', () => {
+    expect(findMatches(['go on'], 'go on')).toEqual([{ row: 0, start: 0, end: 5 }]);
+    expect(findMatches(['a look\tup'], 'look up')).toEqual([{ row: 0, start: 2, end: 9 }]);
+  });
 });
 
 describe('stepMatch', () => {
