@@ -5,13 +5,29 @@ export interface SearchMatch {
   end: number;
 }
 
+/** 比べる前にそろえる文字。曲がった引用符は ' に、NBSP・改行・タブは普通のスペースにする（どれも 1 文字→1 文字）。 */
+const FOLD: Readonly<Record<string, string>> = {
+  '\u2018': "'",
+  '\u2019': "'",
+  '\u00a0': ' ',
+  '\n': ' ',
+  '\r': ' ',
+  '\t': ' ',
+};
+
 /**
- * 小文字化しても文字数（UTF-16 の長さ）が変わらないように 1 文字ずつ小文字化する。
+ * 文字数（UTF-16 の長さ）が変わらないように 1 文字ずつ小文字化し、引用符と空白をそろえる。
+ * 字幕は ’ や NBSP・改行を含むことがあるが、ユーザーは ' と普通のスペースで打つため。
  * 長さが変わる文字（İ など）はそのまま残し、元の文字列と位置がずれないようにする。
  */
 function lowerSameLength(text: string): string {
   let out = '';
   for (const c of text.split('')) {
+    const f = FOLD[c];
+    if (f !== undefined) {
+      out += f;
+      continue;
+    }
     const l = c.toLowerCase();
     out += l.length === 1 ? l : c;
   }

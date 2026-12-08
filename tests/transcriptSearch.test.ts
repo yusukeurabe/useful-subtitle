@@ -21,6 +21,12 @@ describe('findMatches', () => {
   it('一致なしは空配列', () => {
     expect(findMatches(['abc'], 'xyz')).toEqual([]);
   });
+  it('曲がった引用符（’）は直線の \' と同じとみなす', () => {
+    expect(findMatches(['I don\u2019t know'], "don't")).toEqual([{ row: 0, start: 2, end: 7 }]);
+  });
+  it('改行などの空白は普通のスペースと同じとみなす', () => {
+    expect(findMatches(['look\nup'], 'look up')).toEqual([{ row: 0, start: 0, end: 7 }]);
+  });
 });
 
 describe('stepMatch', () => {
@@ -28,6 +34,10 @@ describe('stepMatch', () => {
     expect(stepMatch(0, 3, 1)).toBe(1);
     expect(stepMatch(2, 3, 1)).toBe(0);
     expect(stepMatch(0, 3, -1)).toBe(2);
+  });
+  it('範囲外の番号は次＝先頭へ、1 件なら同じ一致のまま', () => {
+    expect(stepMatch(5, 3, 1)).toBe(0);
+    expect(stepMatch(0, 1, 1)).toBe(0);
   });
   it('未選択(-1)からは次＝先頭、前＝末尾。0 件は -1', () => {
     expect(stepMatch(-1, 3, 1)).toBe(0);
