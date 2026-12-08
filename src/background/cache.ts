@@ -20,7 +20,8 @@ const STORAGE_PREFIX = 'cache:';
 // v9: hull's などは見出し語（hull）で辞書を引き、その旨をプロンプトで伝えるようにした。
 // v10: soiled など活用形が別品詞の見出し語の語は、原形の動詞（soil）の辞書も渡し、文脈で動詞なら動詞として書かせる。
 // v11: 品詞コードの無い辞書の品詞（down の prefix など）をプロンプトに渡さない（渡すと AI が形式ごと断った）。
-const EXPLANATION_PROMPT_VERSION = 'v11';
+// v12: 最初の辞書に無い品詞の文法コードを後ろの辞書で補う（side が V[T] のまま保存されていた）。
+const EXPLANATION_PROMPT_VERSION = 'v12';
 
 /**
  * explainSentence プロンプトのバージョン。v1 は前後の字幕を渡す前の形式（バージョン欄なし）。

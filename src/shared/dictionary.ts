@@ -301,15 +301,32 @@ const GRAM_SPAN = /<span\s+class="gram\s+dgram"[^>]*>([\s\S]*?)<\/a>/gi;
 /**
  * Cambridge 英英ページ HTML から見出し語の文法コードを品詞ごとにまとめる。
  * 名詞は C（可算）・U（不可算）、動詞は I（自動詞）・T（他動詞）だけを見て、両方あれば "C/U"・"I/T"。
- * 見出し（noun [ C or U ]）と語義ごと（[ T ]）のコードを合わせる。
- * 対象は最初の辞書（Cambridge Advanced Learner's）だけ。ビジネス英語など後ろの辞書は
- * 同じ語でも別の扱いをしていることがあるため。成句（phrase-block）と派生語（runon）のコードは除く。
+ * 見出し（noun [ C or U ]）と語義ごと（[ T ]）のコードを合わせる。成句（phrase-block）と派生語（runon）のコードは除く。
+ * 基本は最初の辞書（Cambridge Advanced Learner's）だけを使う。ビジネス英語など後ろの辞書は
+ * 同じ語でも別の扱いをしていることがあるため。ただし最初の辞書にコードが無い品詞は、
+ * コードのある最初の後ろの辞書で補う（side の動詞 [ I always + adv/prep ] は American Dictionary にだけあり、
+ * 補わないと AI の推測した V[T] がそのまま出ていた）。
  */
 export function extractCambridgeGrammar(html: string): GrammarCodes {
   if (!html) return {};
-  const first = html.indexOf('class="pr dictionary"');
-  const next = first >= 0 ? html.indexOf('class="pr dictionary"', first + 1) : -1;
-  const seg = first >= 0 ? html.slice(first, next > 0 ? next : html.length) : html;
+  const starts: number[] = [];
+  for (let i = html.indexOf(DICTIONARY_MARK); i >= 0; i = html.indexOf(DICTIONARY_MARK, i + 1)) starts.push(i);
+  const segments =
+    starts.length > 0 ? starts.map((s, k) => html.slice(s, starts[k + 1] ?? html.length)) : [html];
+  const out: GrammarCodes = {};
+  for (const seg of segments) {
+    const codes = grammarCodesOf(seg);
+    if (!out.noun && codes.noun) out.noun = codes.noun;
+    if (!out.verb && codes.verb) out.verb = codes.verb;
+    if (out.noun && out.verb) break;
+  }
+  return out;
+}
+
+const DICTIONARY_MARK = 'class="pr dictionary"';
+
+/** 辞書1つ分の HTML から、見出し語の名詞・動詞の文法コードを集める。 */
+function grammarCodesOf(seg: string): GrammarCodes {
   const found = { noun: new Set<string>(), verb: new Set<string>() };
   for (const m of seg.matchAll(GRAM_SPAN)) {
     const header = seg.lastIndexOf('pos-header', m.index);
