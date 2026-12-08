@@ -31,7 +31,7 @@ describe('findMatches', () => {
     expect(findMatches(['say ‘hi'], "'hi")).toEqual([{ row: 0, start: 4, end: 7 }]);
   });
   it('NBSP とタブは普通のスペースと同じとみなす', () => {
-    expect(findMatches(['go on'], 'go on')).toEqual([{ row: 0, start: 0, end: 5 }]);
+    expect(findMatches(['go\u00A0on'], 'go on')).toEqual([{ row: 0, start: 0, end: 5 }]);
     expect(findMatches(['a look\tup'], 'look up')).toEqual([{ row: 0, start: 2, end: 9 }]);
   });
 });
