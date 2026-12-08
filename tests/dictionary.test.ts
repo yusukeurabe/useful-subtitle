@@ -452,13 +452,25 @@ describe('extractCambridgeGrammar', () => {
     expect(extractCambridgeGrammar(html)).toEqual({ noun: 'C/U' });
   });
 
-  it('最初の辞書だけを見る（後ろの辞書のコードは混ぜない）', () => {
+  it('最初の辞書にコードがある品詞は、後ろの辞書のコードを混ぜない', () => {
     const html =
       '<div class="pr dictionary" data-id="cald4">' + head('information', 'noun') +
       `<div class="pr dsense">${gram(gc('U'))}</div></div>` +
       '<div class="pr dictionary" data-id="cbed">' + head('information', 'noun') +
       `<div class="pr dsense">${gram(gc('C'))}</div></div>`;
     expect(extractCambridgeGrammar(html)).toEqual({ noun: 'U' });
+  });
+
+  it('最初の辞書にコードが無い品詞だけ、後ろの辞書のコードで補う（side の動詞は American Dictionary にだけある）', () => {
+    const html =
+      '<div class="pr dictionary" data-id="cald4">' + head('side', 'noun') +
+      `<div class="pr dsense">${gram(gc('C'))}</div></div>` +
+      '<div class="pr dictionary" data-id="cacd">' + head('side', 'noun') +
+      `<div class="pr dsense">${gram(gc('U'))}</div>` +
+      head('side', 'verb', gram(`${gc('I')} always ${gc('+ adv/prep')}`)) + '</div>' +
+      '<div class="pr dictionary" data-id="cbed">' + head('side', 'verb') +
+      `<div class="pr dsense">${gram(gc('T'))}</div></div>`;
+    expect(extractCambridgeGrammar(html)).toEqual({ noun: 'C', verb: 'I' });
   });
 
   it('成句・派生語・名詞/動詞以外のコードは除く', () => {
