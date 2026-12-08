@@ -1773,3 +1773,111 @@ describe('createTranscriptPanel — 開閉トグルと開閉通知', () => {
     expect(panel.occupiedRect()).toBeNull();
   });
 });
+
+describe('字幕履歴の検索', () => {
+  let panel: TranscriptPanel | null = null;
+  afterEach(() => { panel?.destroy(); panel = null; });
+
+  function sh(): ShadowRoot { return document.getElementById(HOST_ID)!.shadowRoot!; }
+  function input(): HTMLInputElement { return sh().querySelector<HTMLInputElement>('.search input')!; }
+  function count(): HTMLElement { return sh().querySelector<HTMLElement>('.search .count')!; }
+  function type(q: string): void {
+    input().value = q;
+    input().dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  function key(k: string, shift = false): KeyboardEvent {
+    const e = new KeyboardEvent('keydown', { key: k, shiftKey: shift, bubbles: true, composed: true, cancelable: true });
+    input().dispatchEvent(e);
+    return e;
+  }
+  function setup(lines: string[]): HTMLDivElement[] {
+    document.body.replaceChildren();
+    panel = createTranscriptPanel({ onSeek: () => {} });
+    lines.forEach((english, i) => panel!.append({ id: i + 1, english, videoTime: (i + 1) * 10 }));
+    const rows = Array.from(sh().querySelectorAll<HTMLDivElement>('.row'));
+    rows.forEach((r) => { r.scrollIntoView = vi.fn(); });
+    return rows;
+  }
+
+  it('未入力では件数と移動ボタンを出さない', () => {
+    setup(['I run', 'walk']);
+    expect(sh().querySelector('.search')!.classList.contains('has-query')).toBe(false);
+  });
+
+  it('入力すると一番新しい一致を選んでスクロールし、件数を n/m で出す', () => {
+    const rows = setup(['I run', 'walk', 'they RUN and run']);
+    type('run');
+    expect(sh().querySelector('.search')!.classList.contains('has-query')).toBe(true);
+    expect(count().textContent).toBe('3/3');
+    expect(rows[2].scrollIntoView).toHaveBeenCalledWith({ block: 'center' });
+  });
+
+  it('Enter で次（端で先頭へ）、Shift+Enter で前、ボタンでも動く', () => {
+    const rows = setup(['I run', 'walk', 'run']);
+    type('run');
+    expect(count().textContent).toBe('2/2');
+    key('Enter');
+    expect(count().textContent).toBe('1/2');
+    expect(rows[0].scrollIntoView).toHaveBeenCalledWith({ block: 'center' });
+    key('Enter', true);
+    expect(count().textContent).toBe('2/2');
+    sh().querySelector<HTMLButtonElement>('.search .prev')!.click();
+    expect(count().textContent).toBe('1/2');
+    sh().querySelector<HTMLButtonElement>('.search .next')!.click();
+    expect(count().textContent).toBe('2/2');
+  });
+
+  it('一致なしは 0件', () => {
+    setup(['I run']);
+    type('zzz');
+    expect(count().textContent).toBe('0件');
+  });
+
+  it('× と Esc で検索を消す', () => {
+    setup(['I run']);
+    type('run');
+    sh().querySelector<HTMLButtonElement>('.search .clear-search')!.click();
+    expect(input().value).toBe('');
+    expect(sh().querySelector('.search')!.classList.contains('has-query')).toBe(false);
+    type('run');
+    key('Escape');
+    expect(input().value).toBe('');
+  });
+
+  it('検索中に字幕が増えると件数が増え、選択中の一致とスクロールはそのまま', () => {
+    const rows = setup(['I run', 'run']);
+    type('run');
+    key('Enter'); // 1/2（先頭行）を選ぶ
+    (rows[0].scrollIntoView as ReturnType<typeof vi.fn>).mockClear();
+    panel!.append({ id: 9, english: 'run again', videoTime: 100 });
+    expect(count().textContent).toBe('1/3');
+    expect(rows[0].scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it('全消去で 0件になり、検索語は残る', () => {
+    setup(['I run']);
+    type('run');
+    panel!.clear();
+    expect(input().value).toBe('run');
+    expect(count().textContent).toBe('0件');
+  });
+
+  it('入力欄のキーはページ（サイトのショートカット）へ伝えない', () => {
+    setup(['I run']);
+    const onDoc = vi.fn();
+    document.addEventListener('keydown', onDoc);
+    try {
+      key(' ');
+      key('f');
+      expect(onDoc).not.toHaveBeenCalled();
+    } finally { document.removeEventListener('keydown', onDoc); }
+  });
+
+  it('一致へ移動したら追従スクロールを止める（再生が進んでも勝手に戻らない）', () => {
+    const rows = setup(['I run', 'walk', 'talk']);
+    type('run');
+    (rows[2].scrollIntoView as ReturnType<typeof vi.fn>).mockClear();
+    panel!.updateActiveByTime(30);
+    expect(rows[2].scrollIntoView).not.toHaveBeenCalled();
+  });
+});

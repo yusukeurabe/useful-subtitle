@@ -43,6 +43,21 @@ export function createListIcon(size = 16): SVGSVGElement {
   return createLineIcon(size, ['M5 7h14', 'M5 12h14', 'M5 17h14']);
 }
 
+/** 字幕履歴の検索欄用の虫眼鏡アイコン（線画 SVG）。 */
+export function createSearchIcon(size = 14): SVGSVGElement {
+  return createLineIcon(size, ['M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13z', 'M15.5 15.5L20 20']);
+}
+
+/** 検索の「前の一致」ボタン用の上向き山形アイコン。 */
+export function createChevronUpIcon(size = 14): SVGSVGElement {
+  return createLineIcon(size, ['M6 15l6-6l6 6']);
+}
+
+/** 検索の「次の一致」ボタン用の下向き山形アイコン。 */
+export function createChevronDownIcon(size = 14): SVGSVGElement {
+  return createLineIcon(size, ['M6 9l6 6l6-6']);
+}
+
 /** 24x24 の塗りつぶしアイコンを作る共通処理。色は currentColor に従う。 */
 function createFilledIcon(size: number, paths: string[]): SVGSVGElement {
   const svg = document.createElementNS(SVG_NS, 'svg');
