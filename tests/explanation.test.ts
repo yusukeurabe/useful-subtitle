@@ -23,6 +23,28 @@ describe('parseExplanation', () => {
     expect(r.explanation).toBe('');
   });
 
+  it('「…」だけの訳語は品詞行として読まず、出力の形式についての文は説明に出さない', () => {
+    const r = parseExplanation('adv: …\n品詞行の形式に従い、字幕の文脈を踏まえて出力します。');
+    expect(r.senses).toEqual([]);
+    expect(r.explanation).toBe('');
+  });
+
+  it('説明ラベルの中の出力の形式についての文だけを除き、意味の文は残す', () => {
+    const r = parseExplanation('Adv.: 正面から\n説明: 品詞行の形式に従い出力します。ここでは正面衝突の意味。');
+    expect(r.senses).toEqual([{ pos: 'Adv.', gloss: '正面から' }]);
+    expect(r.explanation).toBe('ここでは正面衝突の意味。');
+  });
+
+  it('品詞でないラベルの日本語の行は説明に残す', () => {
+    const r = parseExplanation('Adv.: 正面から\nNote: ここでは正面衝突の意味。');
+    expect(r.explanation).toBe('Note: ここでは正面衝突の意味。');
+  });
+
+  it('「出力」という語の意味の説明は消さない', () => {
+    const r = parseExplanation('N[C/U]: 出力・生産高\n説明: ここではデータを出力すること。');
+    expect(r.explanation).toBe('ここではデータを出力すること。');
+  });
+
   it('説明ラベルが無くても、日本語の余り行は説明として残す', () => {
     const r = parseExplanation('Pron.: それ\nWait, let me fix it.\nここでは前の話を指す。');
     expect(r.explanation).toBe('ここでは前の話を指す。');

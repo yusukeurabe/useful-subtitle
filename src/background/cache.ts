@@ -21,7 +21,8 @@ const STORAGE_PREFIX = 'cache:';
 // v10: soiled など活用形が別品詞の見出し語の語は、原形の動詞（soil）の辞書も渡し、文脈で動詞なら動詞として書かせる。
 // v11: 品詞コードの無い辞書の品詞（down の prefix など）をプロンプトに渡さない（渡すと AI が形式ごと断った）。
 // v12: 最初の辞書に無い品詞の文法コードを後ろの辞書で補う（side が V[T] のまま保存されていた）。
-const EXPLANATION_PROMPT_VERSION = 'v12';
+// v13: 出力の形式についての文（「品詞行の形式に従い…出力します。」）と「…」だけの訳語を書かせない（head-on で表示された）。
+const EXPLANATION_PROMPT_VERSION = 'v13';
 
 /**
  * explainSentence プロンプトのバージョン。v1 は前後の字幕を渡す前の形式（バージョン欄なし）。
