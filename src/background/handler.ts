@@ -95,7 +95,9 @@ function verbBaseDefinitions(base: { word: string; info: WordInfo }): Definition
  * output format …"）を返すことがある。それを意味として表示・保存しないために見る。
  */
 function isWordExplanationFormatted(raw: string): boolean {
-  return parseExplanation(raw).senses.length > 0 || /^\s*説明\s*[:：]/m.test(raw);
+  // 「説明:」があっても、中身が出力の形式についての文だけ（読むと空）なら形式どおりとみなさない。
+  const { senses, explanation } = parseExplanation(raw);
+  return senses.length > 0 || (/^\s*説明\s*[:：]/m.test(raw) && explanation !== '');
 }
 
 /**

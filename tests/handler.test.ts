@@ -336,6 +336,19 @@ describe('handleRequest', () => {
     expect(setCached).toHaveBeenCalledWith(expect.any(String), 'Adv.: 下へ | [1]\n説明: 賛成だという意味。');
   });
 
+  it('訳語が「…」で説明が出力の形式についての文だけなら聞き直す', async () => {
+    const callAi = vi
+      .fn<HandlerDeps['callAi']>()
+      .mockResolvedValueOnce('adv: …\n説明: 品詞行の形式に従い、字幕の文脈を踏まえて出力します。')
+      .mockResolvedValueOnce('Adv.: 正面から | [1]\n説明: 正面からぶつかる様子。');
+    const res = await handleRequest(
+      { type: 'explainSelection', selection: 'head-on', context: 'They collided head-on.' },
+      deps({ callAi, getWordInfo: async () => ({ ipa: null, audioUrl: null, pos: ['adverb'] }) }),
+    );
+    expect(callAi).toHaveBeenCalledTimes(2);
+    expect(res).toMatchObject({ ok: true, text: expect.stringContaining('正面から') });
+  });
+
   it('聞き直しても形式どおりでなければ、断り文を意味として返さず保存もしない', async () => {
     const setCached = vi.fn(async () => {});
     const callAi = vi.fn<HandlerDeps['callAi']>(async () => "I'm sorry, but I can't follow the output format.");

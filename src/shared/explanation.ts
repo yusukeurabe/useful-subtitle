@@ -115,6 +115,33 @@ function looksLikeSentence(gloss: string): boolean {
   return /[。．]/.test(gloss);
 }
 
+/** 訳語として中身のある文字（かな・漢字・英字）を含むか。「…」「...」「-」だけの訳語は空とみなす（head-on で「…」が出た）。 */
+function hasGlossContent(gloss: string): boolean {
+  return /[぀-ヿ㐀-鿿A-Za-z]/.test(gloss);
+}
+
+/**
+ * 出力の形式・手順について AI が書いた文（「品詞行の形式に従い、字幕の文脈を踏まえて出力します。」）。
+ * 説明は語の意味を書く欄なので、プロンプトの用語（品詞行・説明行・品詞コード）や出力の形式に触れる文は出さない。
+ */
+// 「出力」だけでは判定しない（output の説明「データを出力する」まで消える）。形式・手順と一緒のときだけ。
+const META_SENTENCE = /品詞行|説明行|品詞コード|形式に従|(?:形式|手順).*出力|出力.*(?:形式|手順)/;
+
+/** 説明から出力の形式・手順についての文を取り除く（文単位。残りが無ければ ''）。 */
+function dropMetaSentences(text: string): string {
+  return text
+    .split('\n')
+    .map((line) =>
+      (line.match(/[^。]+。?/g) ?? [line])
+        .filter((sentence) => !META_SENTENCE.test(sentence))
+        .join('')
+        .trim(),
+    )
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 /**
  * 1 行を「品詞コード + 訳 (+ 英語の定義)」として読む。読めなければ null。
  * 行頭がラベルの通常の形に加え、考えた過程の後ろに品詞コードが続く行も、品詞コード以降だけを読む。
@@ -125,7 +152,7 @@ function readPosLine(line: string): WordSense | null {
     const pos = toPosCode(cleanLabel(m[1]));
     if (pos) {
       const { gloss, definition } = splitGlossAndDefinition(m[2]);
-      if (gloss && !looksLikeSentence(gloss)) return definition ? { pos, gloss, definition } : { pos, gloss };
+      if (gloss && hasGlossContent(gloss) && !looksLikeSentence(gloss)) return definition ? { pos, gloss, definition } : { pos, gloss };
     }
   }
   // 行の途中の最後の品詞コードから読み直す（前にある考えた過程は捨てる）。
@@ -206,7 +233,7 @@ function parseExplanationBody(text: string): ParsedExplanation {
       const m = headLines[i].match(GLOSS_LINE);
       if (!m) continue;
       const { gloss, definition } = splitGlossAndDefinition(m[1]);
-      if (gloss) {
+      if (gloss && hasGlossContent(gloss)) {
         senses.push(definition ? { pos: null, gloss, definition } : { pos: null, gloss });
         consumed.add(i);
       }
@@ -223,7 +250,7 @@ function parseExplanationBody(text: string): ParsedExplanation {
       const label = m ? cleanLabel(m[1]) : '';
       const body = m ? m[2] : headLines[i].replace(/^\s*(?:[-・•]\s*|\*\s+)?/, '');
       const { gloss, definition } = splitGlossAndDefinition(body);
-      if (gloss && !looksLikeSentence(gloss)) {
+      if (gloss && hasGlossContent(gloss) && !looksLikeSentence(gloss)) {
         const pos = label && label.length <= 12 ? label : null;
         senses.push(definition ? { pos, gloss, definition } : { pos, gloss });
         consumed.add(i);
@@ -236,14 +263,24 @@ function parseExplanationBody(text: string): ParsedExplanation {
     const first = lines[explIdx].replace(/^\s*説明\s*[:：]\s*/, '');
     explanation = [first, ...lines.slice(explIdx + 1)].join('\n').trim();
   } else {
-    const rest = headLines.filter((_, i) => !consumed.has(i));
+    // 品詞ラベルなのに訳語が読めなかった行（"adv: …"）も説明には出さない。
+    const rest = headLines.filter((l, i) => !consumed.has(i) && !isPosLabelLine(l));
     // 品詞行が読めたのに「説明:」が無いとき、余りの行は AI の独り言のことがある
     // （it で "[1]" "Wait, that line breaks the required format. …" "[Pronoun row …]" が出た）。
     // 説明は日本語で書かせているので、日本語の無い行と「[…]」だけの行は捨てる。
     explanation = (senses.length > 0 ? rest.filter((l) => !isStrayLine(l)) : rest).join('\n').replace(/\n{3,}/g, '\n\n').trim();
   }
 
-  return { senses, explanation };
+  return { senses, explanation: dropMetaSentences(explanation) };
+}
+
+/** 行頭が品詞ラベル（"adv:" "Adj.:" "形容詞:"）の行か。 */
+function isPosLabelLine(line: string): boolean {
+  const m = line.match(LABELED_LINE);
+  if (!m) return false;
+  const label = cleanLabel(m[1]);
+  // 任意の英単語ラベル（"Note:"）は含めない。品詞コードと品詞の呼び名だけ。
+  return /^(?:[NV](?:\[[A-Za-z/]+\])?|(?:Adj|Adv|Pron|Prep|Conj|Det|Int)\.?)$/i.test(label) || label in POS_ALIASES || label.toLowerCase() in POS_ALIASES;
 }
 
 /** 説明として出さない余りの行: 日本語を含まない行（英語の独り言）か、「[…]」だけの行（定義番号・プレースホルダ）。 */
