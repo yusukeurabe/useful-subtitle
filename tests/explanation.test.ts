@@ -15,6 +15,19 @@ describe('parseExplanation', () => {
     expect(r.explanation).toBe('ここは形容詞。\n原形: soil');
   });
 
+  it('説明ラベルが無いとき、余った英語の言い直し文・番号だけの行・[…] だけの行は説明に出さない', () => {
+    const r = parseExplanation(
+      'Pron.: それ | used as the subject of a verb\n[1]\n\nWait, that line breaks the required format. Let me correct it.\n\n\n\n[Pronoun row to re-output correctly]',
+    );
+    expect(r.senses).toEqual([{ pos: 'Pron.', gloss: 'それ', definition: 'used as the subject of a verb' }]);
+    expect(r.explanation).toBe('');
+  });
+
+  it('説明ラベルが無くても、日本語の余り行は説明として残す', () => {
+    const r = parseExplanation('Pron.: それ\nWait, let me fix it.\nここでは前の話を指す。');
+    expect(r.explanation).toBe('ここでは前の話を指す。');
+  });
+
   it('parses per-POS lines into senses with explanation', () => {
     const r = parseExplanation('V[I/T]: 走る・運営する\nN[C]: 走ること・得点\n説明: 文脈ではこう。');
     expect(r.senses).toEqual([
