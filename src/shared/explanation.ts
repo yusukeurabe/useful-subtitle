@@ -236,10 +236,22 @@ function parseExplanationBody(text: string): ParsedExplanation {
     const first = lines[explIdx].replace(/^\s*説明\s*[:：]\s*/, '');
     explanation = [first, ...lines.slice(explIdx + 1)].join('\n').trim();
   } else {
-    explanation = headLines.filter((_, i) => !consumed.has(i)).join('\n').trim();
+    const rest = headLines.filter((_, i) => !consumed.has(i));
+    // 品詞行が読めたのに「説明:」が無いとき、余りの行は AI の独り言のことがある
+    // （it で "[1]" "Wait, that line breaks the required format. …" "[Pronoun row …]" が出た）。
+    // 説明は日本語で書かせているので、日本語の無い行と「[…]」だけの行は捨てる。
+    explanation = (senses.length > 0 ? rest.filter((l) => !isStrayLine(l)) : rest).join('\n').replace(/\n{3,}/g, '\n\n').trim();
   }
 
   return { senses, explanation };
+}
+
+/** 説明として出さない余りの行: 日本語を含まない行（英語の独り言）か、「[…]」だけの行（定義番号・プレースホルダ）。 */
+function isStrayLine(line: string): boolean {
+  const t = line.trim();
+  if (!t) return false;
+  if (/^[[［][^\]］]*[\]］]$/.test(t)) return true;
+  return !/[぀-ヿ㐀-鿿]/.test(t);
 }
 
 /** 文まるごとの意味を「和訳(全文)」と「解説」に分解した結果。 */
