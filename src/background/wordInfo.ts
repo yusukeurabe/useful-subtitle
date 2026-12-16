@@ -3,6 +3,8 @@ import {
   extractCambridgeWordInfo,
   cambridgeRedirectTarget,
   inflectionBaseCandidates,
+  cambridgePageHasPhrase,
+  cambridgePhrasePageTitle,
   isRelatedHeadword,
   CAMBRIDGE_BASE,
   type WordInfo,
@@ -48,17 +50,34 @@ export function createWordInfoFetcher(fetchFn: FetchFn): (word: string) => Promi
   /** 原形の候補を引き直す回数の上限（strips → strip のように最初の候補で当たることが多い）。 */
   const MAX_BASE_RETRIES = 3;
 
+  /** 規則変化の語尾を外した原形のページを引き直す。accept が false を返すページは使わない。 */
+  async function fetchBasePage(
+    word: string,
+    accept: (html: string) => boolean = () => true,
+  ): Promise<{ target: string; html: string } | null> {
+    for (const base of inflectionBaseCandidates(word).slice(0, MAX_BASE_RETRIES)) {
+      const page = await fetchCambridge(base);
+      if (page && isRelatedHeadword(word, page.target) && accept(page.html)) return page;
+    }
+    return null;
+  }
+
   async function tryCambridge(word: string): Promise<WordInfo> {
     const page = await fetchCambridge(word);
     if (!page) return EMPTY;
-    if (isRelatedHeadword(word, page.target)) return fromPage(word, page);
-    // Cambridge は strips を median へ転送するなど、別の語のページへ飛ばすことがある。
-    // その発音・定義は使わず、規則変化の語尾を外した原形のページを引き直す。
-    for (const base of inflectionBaseCandidates(word).slice(0, MAX_BASE_RETRIES)) {
-      const retry = await fetchCambridge(base);
-      if (retry && isRelatedHeadword(word, retry.target)) return fromPage(word, retry);
+    if (!isRelatedHeadword(word, page.target)) {
+      // Cambridge は strips を median へ転送するなど、別の語のページへ飛ばすことがある。
+      // その発音・定義は使わず、原形のページを引き直す。
+      const base = await fetchBasePage(word);
+      return base ? fromPage(word, base) : EMPTY;
     }
-    return EMPTY;
+    const own = fromPage(word, page);
+    const phrase = page.target === word ? cambridgePhrasePageTitle(word, page.html) : null;
+    if (phrase === null) return own;
+    // stacks のページは成句「the stacks」だけなので、品詞・定義・リンクは原形 stack のページに替える。
+    // 発音は原形（stack）にせず、引いた語のもの（無ければ予備API）を使う。
+    const base = await fetchBasePage(word, (html) => cambridgePageHasPhrase(html, phrase));
+    return base ? { ...fromPage(word, base), ipa: own.ipa, audioUrl: own.audioUrl } : own;
   }
 
   async function tryDictionaryApi(word: string): Promise<WordInfo> {
