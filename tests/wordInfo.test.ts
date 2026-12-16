@@ -190,4 +190,79 @@ describe('createWordInfoFetcher', () => {
       expect(f).toHaveBeenCalledTimes(1);
     });
   });
+
+  describe('引いた語のページが成句のページだったとき（転送なし）', () => {
+    const CAM = 'https://dictionary.cambridge.org/dictionary/english/';
+    const DICT = '<div class="pr dictionary" data-id="x">';
+    const phrase = (title: string) =>
+      `<div class="idiom-block"><div class="di-title"><h2 class="headword tw-bw dhw dpos-h_hw "><b>${title}</b></h2></div>` +
+      '<span class="di-info"><span class="pos dpos" title="">phrase</span></span></div>';
+    const entry = (word: string, pos: string, ipa: string) =>
+      `<div class="pos-header dpos-h"><span class="hw dhw">${word}</span><span class="pos dpos">${pos}</span></div>` +
+      `<span class="us dpron-i"><audio><source type="audio/mpeg" src="/media/english/us_pron/${word}.mp3"/></audio>` +
+      `<span class="pron dpron">/<span class="ipa dipa">${ipa}</span>/</span></span>`;
+    // 原形のページには、成句が phrase-title として載っている。
+    const inner = (title: string) =>
+      `<div class="phrase-head"><span class="phrase-title dphrase-title">${title}</span></div>`;
+    const site = (pages: Record<string, string>, api: unknown = []) =>
+      vi.fn(async (url: string) => {
+        if (!url.startsWith(CAM)) return response(api);
+        const html = pages[url.slice(CAM.length)];
+        return html === undefined ? response('', false) : ({ ...response(html), url } as Response);
+      });
+
+    it('stacks → 「the stacks」のページは使わず、原形 stack の品詞と見出し語を返す', async () => {
+      const f = site({ stacks: DICT + phrase('the stacks'), stack: DICT + entry('stack', 'noun', 'stæk') + inner('the stacks') });
+      const info = await createWordInfoFetcher(f)('stacks');
+      expect(info.headword).toBe('stack');
+      expect(info.pos).toEqual(['noun']);
+    });
+
+    it('見出しの中にタグがあっても見分け（someone\'s looks）、発音は原形でなく引いた語のものを使う', async () => {
+      const f = site(
+        { looks: DICT + phrase('<span class="obj dobj">someone\'s</span> looks'), look: DICT + entry('look', 'verb', 'lʊk') + inner('<span class="obj dobj">someone\'s</span> looks') },
+        [{ phonetics: [{ text: '/lʊks/', audio: 'https://example.com/looks-us.mp3' }] }],
+      );
+      const info = await createWordInfoFetcher(f)('looks');
+      expect(info).toMatchObject({ headword: 'look', ipa: '/lʊks/', audioUrl: 'https://example.com/looks-us.mp3' });
+    });
+
+    it('後ろの辞書にだけ単語の見出しがあっても、先頭が別の成句なら原形を使う（brains → the brains）', async () => {
+      const f = site({
+        brains: DICT + phrase('the brains') + DICT + entry('brains', 'noun', 'breɪnz'),
+        brain: DICT + entry('brain', 'noun', 'breɪn') + inner('the brains'),
+      });
+      const info = await createWordInfoFetcher(f)('brains');
+      expect(info).toMatchObject({ headword: 'brain', ipa: 'breɪnz' });
+    });
+
+    it('単語の見出しがどこにも無ければ、成句の題が同じ語でも原形を使う（words）', async () => {
+      const f = site({ words: DICT + phrase('words'), word: DICT + entry('word', 'noun', 'wɝːd') + inner('words') });
+      expect((await createWordInfoFetcher(f)('words')).headword).toBe('word');
+    });
+
+    it('綴りが近いだけの別の語（ropes → 略語の ROP）は飛ばし、成句が載っている原形 rope を使う', async () => {
+      const f = site({
+        ropes: DICT + phrase('the ropes'),
+        rop: DICT + entry('ROP', 'adjective', 'x'),
+        rope: DICT + entry('rope', 'noun', 'roʊp') + inner('the ropes'),
+      });
+      expect((await createWordInfoFetcher(f)('ropes')).headword).toBe('rope');
+    });
+
+    it.each([
+      ['goods', DICT + phrase('goods') + DICT + entry('goods', 'plural noun', 'ɡʊdz')],
+      ['times', DICT + phrase('the times') + entry('times', 'preposition', 'taɪmz')],
+      ['news', DICT + entry('news', 'noun', 'nuːz') + phrase('the news')],
+    ])('単語そのもののページ（%s）は引き直さない', async (word, html) => {
+      const f = site({ [word]: html });
+      expect((await createWordInfoFetcher(f)(word)).headword).toBeUndefined();
+      expect(f).toHaveBeenCalledTimes(1);
+    });
+
+    it('原形のページが無ければ、引いた語のページのままにする', async () => {
+      const f = site({ stacks: DICT + phrase('the stacks') });
+      expect((await createWordInfoFetcher(f)('stacks')).headword).toBeUndefined();
+    });
+  });
 });

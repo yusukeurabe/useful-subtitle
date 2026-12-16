@@ -177,6 +177,38 @@ export function isRelatedHeadword(word: string, target: string): boolean {
   return inflectionBaseCandidates(w).some((base) => base === t || isSpellingVariant(base, t));
 }
 
+/** 単語の見出し（成句の見出しには付かない）。 */
+const WORD_HEADWORD = 'class="hw dhw"';
+
+/**
+ * 引いた語のページが、その語ではなく成句のページなら、その成句の題を返す（違えば null）。
+ * Cambridge は stacks を原形 stack へ転送せず、成句「the stacks」（図書館の書庫）だけのページを返す
+ * （looks → someone's looks、sights → the sights なども同じ）。
+ * 先頭の辞書に単語の見出しが無く成句で始まるページのうち、成句の題が引いた語と違うもの、
+ * または後ろの辞書にも単語の見出しが無いものを成句のページとみなす。
+ * goods のように題が同じ語で、後ろの辞書に単語の見出しもあるページは、その語のページとして使う。
+ */
+export function cambridgePhrasePageTitle(word: string, html: string): string | null {
+  const first = html.indexOf(DICTIONARY_MARK);
+  const second = first < 0 ? -1 : html.indexOf(DICTIONARY_MARK, first + 1);
+  const main = html.slice(Math.max(first, 0), second < 0 ? undefined : second);
+  if (main.includes(WORD_HEADWORD)) return null;
+  const title = /<h2\s+class="headword[\s"][^>]*>([\s\S]*?)<\/h2>/i.exec(main);
+  if (!title) return null;
+  const phrase = cleanDefinition(title[1]).toLowerCase();
+  return phrase !== word.toLowerCase() || !html.includes(WORD_HEADWORD) ? phrase : null;
+}
+
+/**
+ * 単語のページに、成句 phrase が載っているか。成句のページ（the ropes）の元になった単語（rope）を、
+ * 綴りが近いだけの別の語（略語の ROP）と見分けるために使う。
+ */
+export function cambridgePageHasPhrase(html: string, phrase: string): boolean {
+  if (!html.includes(WORD_HEADWORD)) return false;
+  const titles = html.matchAll(/<span\s+class="phrase-title[\s"][^>]*>([\s\S]*?)<\/span>\s*(?=<(?!\/span))/gi);
+  return [...titles].some((m) => cleanDefinition(m[1]).toLowerCase().includes(phrase));
+}
+
 interface RawPhonetic {
   text?: unknown;
   audio?: unknown;
