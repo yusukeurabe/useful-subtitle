@@ -4,6 +4,7 @@ import type { WordSense } from '../shared/explanation';
 import { CAPTION_TEXT_SELECTORS, YOUTUBE_CAPTION_SELECTORS } from '../shared/selectors';
 import { cambridgeUrl, formatIpaForDisplay } from '../shared/dictionary';
 import { createListIcon, createPauseIcon, createPlayIcon, createSpeakerButton } from './icons';
+import { isUserClick } from './userClick';
 
 export interface OverlayCallbacks {
   /** 単語クリック or フレーズ選択が確定したとき。anchor は対象語のビューポート座標。 */
@@ -277,7 +278,14 @@ function createPopupActionButton(action: PopupAction): HTMLButtonElement {
   btn.disabled = !action.onClick;
   // 字幕側の選択・ドラッグ処理に拾われないよう、押下でフォーカス移動もさせない。
   btn.addEventListener('mousedown', (e) => e.preventDefault());
-  if (action.onClick) btn.addEventListener('click', action.onClick);
+  const onClick = action.onClick;
+  if (onClick) {
+    // ページの合成クリックや、表示の更新で外れた古いボタンからは動かさない。
+    btn.addEventListener('click', (e) => {
+      if (!isUserClick(e) || !btn.isConnected) return;
+      onClick();
+    });
+  }
   return btn;
 }
 

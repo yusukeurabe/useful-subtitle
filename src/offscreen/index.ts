@@ -21,7 +21,8 @@ chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) =
   if (!isPlayMessage(message)) return;
   // 再生の成否を service worker に返す（失敗なら content 側で TTS にフォールバック）。
   void play(message.url).then((result) => {
-    if (!result.played) console.warn('[Useful Subtitle] offscreen 再生に失敗', result.error);
+    // どの音源で失敗したか後から分かるよう URL も出す（読めない音源は単語ごとに違うため）。
+    if (!result.played) console.warn('[Useful Subtitle] offscreen 再生に失敗', result.error, message.url);
     sendResponse(result);
   });
   return true;

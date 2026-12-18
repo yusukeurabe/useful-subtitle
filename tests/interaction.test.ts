@@ -4,6 +4,13 @@ import { runLookup } from '../src/content/interaction';
 import { createOverlay, type Overlay } from '../src/content/overlay';
 import { DEFAULT_SETTINGS } from '../src/shared/settings';
 
+// jsdom の合成クリックは isTrusted=false。既定は本物のクリック扱いにし、偽クリックのテストだけ false にする。
+const userClick = vi.hoisted(() => ({ trusted: true }));
+vi.mock('../src/content/userClick', () => ({ isUserClick: () => userClick.trusted }));
+beforeEach(() => {
+  userClick.trusted = true;
+});
+
 const request = vi.hoisted(() => vi.fn());
 vi.mock('../src/shared/messages', () => ({ sendRequest: request }));
 let overlay: Overlay;

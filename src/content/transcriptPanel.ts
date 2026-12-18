@@ -6,6 +6,7 @@ import { findMatches, stepMatch, type SearchMatch } from './transcriptSearch';
 import { isYouTube } from './site';
 import { pickNeighbors } from './captionContext';
 import type { CaptionNeighbors } from '../shared/types';
+import { isUserClick } from './userClick';
 
 // Prime Video 用の上下の空け幅。上はプレイヤー右上のアイコン（字幕・設定・全画面など）の下、
 // 下はシークバーと再生ボタン群の上から外して、プレイヤーの操作部品にパネルが被らないようにする。
@@ -24,7 +25,20 @@ export interface TranscriptEntry {
 /** ホバーで取得する文の意味（成功＝和訳＋解説／失敗＝メッセージ）。 */
 export type TranscriptMeaning =
   | { ok: true; translation: string; explanation: string }
-  | { ok: false; error: string };
+  | TranscriptError;
+
+/**
+ * 取得の失敗。login=true は Claude サブスク接続の再ログインで直るエラー（AUTH）で、
+ * 文言の下に「ブラウザでログイン」ボタンを添える（onLogin があるときだけ）。
+ */
+export interface TranscriptError {
+  ok: false;
+  error: string;
+  login?: boolean;
+}
+
+/** 「ブラウザでログイン」の結果。失敗時の retry=true はボタンを押し直せる失敗（ログイン失敗・取り消し）。 */
+export type TranscriptLoginResult = { ok: true } | { ok: false; error: string; retry: boolean };
 
 /** ホバーで取得する単語の発音情報（IPA＋音源URL。どちらも無ければ null）。 */
 export interface TranscriptWordInfo {
@@ -37,7 +51,7 @@ export interface TranscriptWordInfo {
 /** ホバーで取得する単語の意味（成功＝品詞別訳＋解説／失敗＝メッセージ）。 */
 export type TranscriptWordMeaning =
   | { ok: true; senses: WordSense[]; explanation: string; verbBase?: string }
-  | { ok: false; error: string };
+  | TranscriptError;
 
 export interface TranscriptPanelCallbacks {
   /** 行クリックでその場面へシークする。 */
@@ -51,6 +65,11 @@ export interface TranscriptPanelCallbacks {
   onExplainWord?: (word: string, sentence: string, neighbors: CaptionNeighbors) => Promise<TranscriptWordMeaning>;
   /** 単語にホバーしたとき、その単語を含む字幕一文の意味（和訳＋解説）を取得する。ポップアップ下段に出す。 */
   onExplain?: (sentence: string, neighbors: CaptionNeighbors) => Promise<TranscriptMeaning>;
+  /**
+   * エラーの「ブラウザでログイン」ボタンで Claude サブスク接続の再ログインを依頼する。
+   * 成功したら、そのボタンを出していたポップアップ・行の解説を取り直す。
+   */
+  onLogin?: () => Promise<TranscriptLoginResult>;
   /** 単語にホバーしたとき、その単語の発音情報（IPA＋音源URL）を取得する。単語の横に IPA を出す。 */
   onLookupWordInfo?: (word: string) => Promise<TranscriptWordInfo>;
   /** 指定時は単語の横に 🔊 を出し、押すと発音を再生する。audioUrl は取得済みの音源（未取得なら null）。 */
@@ -328,6 +347,9 @@ const STYLES = `
 .hover-popup .hp-body { white-space: pre-wrap; }
 .hover-popup .hp-body.loading { opacity: 0.7; }
 .hover-popup .hp-body.err { color: #ff8a8a; }
+.login-btn { display: block; margin-top: 6px; padding: 3px 10px; border: 1px solid #8ab4ff; border-radius: 6px; background: transparent; color: #cfe0ff; font: inherit; font-size: 12px; cursor: pointer; }
+.login-btn:hover:not(:disabled) { background: rgba(138, 180, 255, 0.15); }
+.login-btn:disabled { opacity: 0.7; cursor: default; }
 /* 読み込み中のスケルトン。1 本の高さ＝その場所に入る文字 1 行ぶん（字の大きさ×行の高さ）にして、
    結果が届いて文字に置き換わっても背の高さがほぼ変わらないようにする。 */
 .hover-popup .hp-skeleton { display: flex; flex-direction: column; }
@@ -727,7 +749,46 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
   };
 
   // 単語セクションの中身（senses + 解説）を描画。loading=null、エラー=string、成功=オブジェクト。
-  const renderWordBody = (host: HTMLDivElement, res: TranscriptWordMeaning | null): void => {
+  // --- 「ブラウザでログイン」（Claude サブスク接続の AUTH エラー） ---
+  // ログイン依頼はパネル全体で1つだけ。待機中はどのボタンも待機表示にする。
+  let loginPending: Promise<TranscriptLoginResult> | null = null;
+  const startLogin = (): Promise<TranscriptLoginResult> => {
+    if (!loginPending) {
+      const p = cb.onLogin!().catch((): TranscriptLoginResult => ({
+        ok: false,
+        error: 'ログインできませんでした。もう一度お試しください。',
+        retry: true,
+      }));
+      loginPending = p;
+      void p.then(() => {
+        if (loginPending === p) loginPending = null;
+      });
+    }
+    return loginPending;
+  };
+  /** ログインで直るエラーなら、文言の下にボタンを置く。押すと onLogin（各表示のやり直し付き）を呼ぶ。 */
+  const appendLoginButton = (host: HTMLElement, res: TranscriptError, onLogin: () => void): void => {
+    if (!res.login || !cb.onLogin) return;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'login-btn';
+    const waiting = loginPending !== null;
+    btn.textContent = waiting ? 'ブラウザでログインを完了してください…' : 'ブラウザでログイン';
+    btn.disabled = waiting;
+    // 押下でフォーカスを奪わない。クリックが行のシークに伝わらないよう止める。
+    btn.addEventListener('mousedown', (e) => e.preventDefault());
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      // ページの合成クリックや、表示の更新で外れた古いボタンからはログインを頼まない。
+      if (!isUserClick(e) || !btn.isConnected) return;
+      onLogin();
+    });
+    host.appendChild(btn);
+  };
+  /** ログイン失敗を、ボタン付きだったエラーの表示に反映する（押し直せる失敗ならボタンを残す）。 */
+  const loginFailure = (r: { error: string; retry: boolean }): TranscriptError => ({ ok: false, error: r.error, login: r.retry });
+
+  const renderWordBody = (host: HTMLDivElement, res: TranscriptWordMeaning | null, onLogin: () => void): void => {
     if (res === null) {
       // 結果と同じ並び（品詞の訳＋その下の英語の定義 → 説明）でスケルトンを置く。
       const wrap = createHpSkeleton();
@@ -751,6 +812,7 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
       err.className = 'hp-body err';
       err.textContent = res.error;
       host.appendChild(err);
+      appendLoginButton(host, res, onLogin);
       return;
     }
     if (res.senses.length > 0) {
@@ -783,7 +845,7 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
   };
 
   // 文セクションの中身（和訳 + 解説）を描画。
-  const renderSentenceBody = (host: HTMLDivElement, res: TranscriptMeaning | null): void => {
+  const renderSentenceBody = (host: HTMLDivElement, res: TranscriptMeaning | null, onLogin: () => void): void => {
     if (res === null) {
       // 結果と同じ並び（ラベル「和訳」→訳→解説）でスケルトンを置く。
       const wrap = createHpSkeleton();
@@ -805,6 +867,7 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
       err.className = 'hp-body err';
       err.textContent = res.error;
       host.appendChild(err);
+      appendLoginButton(host, res, onLogin);
       return;
     }
     if (res.translation) {
@@ -834,6 +897,7 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
     wordRes: TranscriptWordMeaning | null,
     sentRes: TranscriptMeaning | null,
     info: TranscriptWordInfo | null,
+    onLogin: () => void,
   ): void => {
     if (!hoverPopup) return;
     hoverPopup.replaceChildren();
@@ -879,13 +943,13 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
       link.addEventListener('click', (e) => e.stopPropagation());
       line.appendChild(link);
       sec.appendChild(line);
-      renderWordBody(sec, wordRes);
+      renderWordBody(sec, wordRes, onLogin);
       hoverPopup.appendChild(sec);
     }
     if (cb.onExplain) {
       const sec = document.createElement('div');
       sec.className = 'hp-section';
-      renderSentenceBody(sec, sentRes);
+      renderSentenceBody(sec, sentRes, onLogin);
       hoverPopup.appendChild(sec);
     }
   };
@@ -939,8 +1003,22 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
     let wordRes: TranscriptWordMeaning | null = null;
     let sentRes: TranscriptMeaning | null = null;
     let info: TranscriptWordInfo | null = null;
+    const login = (): void => {
+      const pending = startLogin();
+      rerender(); // ボタンを待機表示に
+      void pending.then((r) => {
+        if (seq !== hoverSeq || !hoverPopup) return; // 閉じた／別の単語へ移った
+        if (r.ok) {
+          openHoverPopup(row, wordEl, word, entry); // 同じ単語で取り直す
+          return;
+        }
+        if (wordRes && !wordRes.ok && wordRes.login) wordRes = loginFailure(r);
+        if (sentRes && !sentRes.ok && sentRes.login) sentRes = loginFailure(r);
+        rerender();
+      });
+    };
     const rerender = (): void => {
-      renderHoverPopup(word, wordRes, sentRes, info);
+      renderHoverPopup(word, wordRes, sentRes, info, login);
       positionHoverPopup(row);
     };
     rerender();
@@ -1009,6 +1087,7 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
       body.className = res === null ? 'rm-body loading' : 'rm-body err';
       body.textContent = res === null ? 'Thinking…' : res.error;
       el.appendChild(body);
+      if (res !== null) appendLoginButton(el, res, () => loginFromRow(item, res));
       return;
     }
     // デュアル字幕の和訳が既に行に出ていれば、和訳は重ねず解説だけを足す。
@@ -1029,6 +1108,18 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
       el.remove();
       item.rm.el = null;
     }
+  };
+
+  /** 行の解説の「ブラウザでログイン」。成功したらその行の和訳＋解説を取り直す。 */
+  const loginFromRow = (item: RowItem, res: TranscriptError): void => {
+    const pending = startLogin();
+    const seq = item.rm.seq;
+    renderRowMeaning(item, res); // ボタンを待機表示に
+    void pending.then((r) => {
+      if (seq !== item.rm.seq || item.rm.state !== 'error') return; // 英文更新・全消去・取り直し済み
+      if (r.ok) openRowMeaning(item);
+      else renderRowMeaning(item, loginFailure(r));
+    });
   };
 
   /** 行の英文の和訳＋解説を取得して差し込む。取得中・取得済みの行では何もしない。 */

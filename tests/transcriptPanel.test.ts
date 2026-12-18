@@ -11,6 +11,13 @@ import {
 } from '../src/content/transcriptPanel';
 import { cambridgeUrl } from '../src/shared/dictionary';
 
+// jsdom の合成クリックは isTrusted=false。既定は本物のクリック扱いにし、偽クリックのテストだけ false にする。
+const userClick = vi.hoisted(() => ({ trusted: true }));
+vi.mock('../src/content/userClick', () => ({ isUserClick: () => userClick.trusted }));
+beforeEach(() => {
+  userClick.trusted = true;
+});
+
 const HOST_ID = 'useful-subtitle-transcript';
 
 it('updates a rolling row in place and uses the latest sentence for hover explanations', async () => {
@@ -1957,5 +1964,122 @@ describe('字幕履歴の検索', () => {
     panel!.clear();
     panel!.append({ id: 10, english: 'run here and run there', videoTime: 100 });
     expect(count().textContent).toBe('2/2');
+  });
+});
+
+describe('createTranscriptPanel — ログインし直しのエラーに「ブラウザでログイン」ボタン', () => {
+  let panel: TranscriptPanel | null = null;
+  const AUTH: TranscriptMeaning = { ok: false, error: 'Claude Code で利用する Claude Pro アカウントにログインし直してください。', login: true };
+
+  beforeEach(() => {
+    document.body.replaceChildren();
+    Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: null });
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    panel?.destroy();
+    panel = null;
+  });
+
+  const shadow = (): ShadowRoot => document.getElementById(HOST_ID)!.shadowRoot!;
+  const rowsOf = (): HTMLDivElement[] => Array.from(shadow().querySelectorAll<HTMLDivElement>('.row'));
+  const popup = (): HTMLDivElement | null => shadow().querySelector<HTMLDivElement>('.hover-popup');
+  const move = (el: Element): void => void el.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
+
+  it('単語ポップアップ: 上下段ともボタンが出て、押すとログインし、成功したら取り直す', async () => {
+    let finish: (v: { ok: true }) => void = () => {};
+    const onLogin = vi.fn(() => new Promise<{ ok: true }>((r) => { finish = r; }));
+    const onExplainWord = vi.fn<() => Promise<TranscriptWordMeaning>>()
+      .mockResolvedValueOnce(AUTH as TranscriptWordMeaning)
+      .mockResolvedValueOnce({ ok: true, senses: [{ pos: 'V[T]', gloss: '壊す' }], explanation: '' });
+    const onExplain = vi.fn<() => Promise<TranscriptMeaning>>()
+      .mockResolvedValueOnce(AUTH)
+      .mockResolvedValueOnce({ ok: true, translation: '頑張って', explanation: '' });
+    const onSeek = vi.fn();
+    panel = createTranscriptPanel({ onSeek, onExplainWord, onExplain, onLogin });
+    panel.append({ id: 1, english: 'Break a leg', videoTime: 1 });
+    wordsOf(rowsOf()[0])[0].dispatchEvent(new Event('mouseenter'));
+    await vi.advanceTimersByTimeAsync(500);
+
+    const buttons = popup()!.querySelectorAll<HTMLButtonElement>('.login-btn');
+    expect(buttons).toHaveLength(2);
+    expect(buttons[0].textContent).toBe('ブラウザでログイン');
+    buttons[1].click();
+    expect(onLogin).toHaveBeenCalledTimes(1);
+    expect(onSeek).not.toHaveBeenCalled();
+    const waiting = popup()!.querySelectorAll<HTMLButtonElement>('.login-btn');
+    expect([...waiting].every((b) => b.disabled && b.textContent!.includes('完了してください'))).toBe(true);
+    waiting[0].click();
+    expect(onLogin).toHaveBeenCalledTimes(1); // 待機中は二重に頼まない
+
+    finish({ ok: true });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onExplainWord).toHaveBeenCalledTimes(2);
+    expect(onExplain).toHaveBeenCalledTimes(2);
+    expect(popup()!.querySelector('.login-btn')).toBeNull();
+    expect(popup()!.textContent).toContain('頑張って');
+  });
+
+  it('ページの合成クリックや、表示の更新で外れた古いボタンではログインを頼まない', async () => {
+    const onLogin = vi.fn().mockResolvedValue({ ok: true });
+    panel = createTranscriptPanel({ onSeek: () => {}, onExplain: async () => AUTH, onLogin });
+    panel.append({ id: 1, english: 'Hello there', videoTime: 1 });
+    const row = rowsOf()[0];
+    move(row.querySelector('.en')!);
+    await vi.advanceTimersByTimeAsync(1000);
+    const old = row.querySelector<HTMLButtonElement>('.row-meaning .login-btn')!;
+
+    userClick.trusted = false;
+    old.click();
+    expect(onLogin).not.toHaveBeenCalled();
+
+    userClick.trusted = true;
+    row.dispatchEvent(new Event('mouseleave'));
+    move(row.querySelector('.en')!); // 取り直しで表示を作り直す（古いボタンは外れる）
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(old.isConnected).toBe(false);
+    old.click();
+    expect(onLogin).not.toHaveBeenCalled();
+  });
+
+  it('login の無いエラー（API キーなど）や onLogin 未指定ではボタンを出さない', async () => {
+    panel = createTranscriptPanel({
+      onSeek: () => {},
+      onExplainWord: async () => ({ ok: false, error: 'APIキーが不正です。' }),
+      onExplain: async () => AUTH,
+    });
+    panel.append({ id: 1, english: 'X', videoTime: 1 });
+    wordsOf(rowsOf()[0])[0].dispatchEvent(new Event('mouseenter'));
+    await vi.advanceTimersByTimeAsync(500);
+    expect(popup()!.querySelector('.login-btn')).toBeNull();
+  });
+
+  it('行の解説: ボタンでログインし、失敗したら文言を替えて押し直せる。成功したら和訳を出す', async () => {
+    const onLogin = vi.fn()
+      .mockResolvedValueOnce({ ok: false, error: 'ログインできませんでした。もう一度お試しください。', retry: true })
+      .mockResolvedValueOnce({ ok: true });
+    const onExplain = vi.fn<() => Promise<TranscriptMeaning>>()
+      .mockResolvedValueOnce(AUTH)
+      .mockResolvedValueOnce({ ok: true, translation: '取り直した和訳', explanation: '' });
+    const onSeek = vi.fn();
+    panel = createTranscriptPanel({ onSeek, onExplain, onLogin });
+    panel.append({ id: 1, english: 'Hello there', videoTime: 1 });
+    const row = rowsOf()[0];
+    move(row.querySelector('.en')!);
+    await vi.advanceTimersByTimeAsync(1000);
+
+    const meaning = (): HTMLDivElement => row.querySelector<HTMLDivElement>('.row-meaning')!;
+    meaning().querySelector<HTMLButtonElement>('.login-btn')!.click();
+    expect(onSeek).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(meaning().querySelector('.rm-body.err')!.textContent).toBe('ログインできませんでした。もう一度お試しください。');
+
+    meaning().querySelector<HTMLButtonElement>('.login-btn')!.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onLogin).toHaveBeenCalledTimes(2);
+    expect(onExplain).toHaveBeenCalledTimes(2);
+    expect(meaning().querySelector('.rm-trans')!.textContent).toBe('取り直した和訳');
   });
 });
