@@ -11,6 +11,13 @@ import {
 } from '../src/content/transcriptPanel';
 import { cambridgeUrl } from '../src/shared/dictionary';
 
+// jsdom の合成クリックは isTrusted=false。既定は本物のクリック扱いにし、偽クリックのテストだけ false にする。
+const userClick = vi.hoisted(() => ({ trusted: true }));
+vi.mock('../src/content/userClick', () => ({ isUserClick: () => userClick.trusted }));
+beforeEach(() => {
+  userClick.trusted = true;
+});
+
 const HOST_ID = 'useful-subtitle-transcript';
 
 it('updates a rolling row in place and uses the latest sentence for hover explanations', async () => {
@@ -2013,6 +2020,28 @@ describe('createTranscriptPanel — ログインし直しのエラーに「ブ�
     expect(onExplain).toHaveBeenCalledTimes(2);
     expect(popup()!.querySelector('.login-btn')).toBeNull();
     expect(popup()!.textContent).toContain('頑張って');
+  });
+
+  it('ページの合成クリックや、表示の更新で外れた古いボタンではログインを頼まない', async () => {
+    const onLogin = vi.fn().mockResolvedValue({ ok: true });
+    panel = createTranscriptPanel({ onSeek: () => {}, onExplain: async () => AUTH, onLogin });
+    panel.append({ id: 1, english: 'Hello there', videoTime: 1 });
+    const row = rowsOf()[0];
+    move(row.querySelector('.en')!);
+    await vi.advanceTimersByTimeAsync(1000);
+    const old = row.querySelector<HTMLButtonElement>('.row-meaning .login-btn')!;
+
+    userClick.trusted = false;
+    old.click();
+    expect(onLogin).not.toHaveBeenCalled();
+
+    userClick.trusted = true;
+    row.dispatchEvent(new Event('mouseleave'));
+    move(row.querySelector('.en')!); // 取り直しで表示を作り直す（古いボタンは外れる）
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(old.isConnected).toBe(false);
+    old.click();
+    expect(onLogin).not.toHaveBeenCalled();
   });
 
   it('login の無いエラー（API キーなど）や onLogin 未指定ではボタンを出さない', async () => {

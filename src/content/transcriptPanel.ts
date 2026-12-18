@@ -6,6 +6,7 @@ import { findMatches, stepMatch, type SearchMatch } from './transcriptSearch';
 import { isYouTube } from './site';
 import { pickNeighbors } from './captionContext';
 import type { CaptionNeighbors } from '../shared/types';
+import { isUserClick } from './userClick';
 
 // Prime Video 用の上下の空け幅。上はプレイヤー右上のアイコン（字幕・設定・全画面など）の下、
 // 下はシークバーと再生ボタン群の上から外して、プレイヤーの操作部品にパネルが被らないようにする。
@@ -778,6 +779,8 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
     btn.addEventListener('mousedown', (e) => e.preventDefault());
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
+      // ページの合成クリックや、表示の更新で外れた古いボタンからはログインを頼まない。
+      if (!isUserClick(e) || !btn.isConnected) return;
       onLogin();
     });
     host.appendChild(btn);

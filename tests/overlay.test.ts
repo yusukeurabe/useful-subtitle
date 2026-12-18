@@ -1,8 +1,15 @@
 // @vitest-environment jsdom
 import { cambridgeUrl } from '../src/shared/dictionary';
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createOverlay, type Overlay, type OverlayCallbacks } from '../src/content/overlay';
 import { tokenizeLine } from '../src/shared/tokenize';
+
+// jsdom の合成クリックは isTrusted=false。既定は本物のクリック扱いにし、偽クリックのテストだけ false にする。
+const userClick = vi.hoisted(() => ({ trusted: true }));
+vi.mock('../src/content/userClick', () => ({ isUserClick: () => userClick.trusted }));
+beforeEach(() => {
+  userClick.trusted = true;
+});
 
 const HOST_ID = 'useful-subtitle-overlay';
 
@@ -1148,6 +1155,19 @@ describe('createOverlay — エラー時の操作ボタン', () => {
     btn.click();
     expect(clicked).toBe(1);
     expect(shadow().querySelector('.body')!.textContent).toContain('ログインし直してください');
+  });
+  it('ページの合成クリックや、表示の更新で外れた古いボタンでは onClick を呼ばない', () => {
+    let clicked = 0;
+    overlay!.setPopupError('ログインし直してください', { label: 'ブラウザでログイン', onClick: () => { clicked++; } });
+    const old = shadow().querySelector<HTMLButtonElement>('.body .popup-action')!;
+    userClick.trusted = false;
+    old.click();
+    expect(clicked).toBe(0);
+    userClick.trusted = true;
+    overlay!.setPopupError('ログインし直してください', { label: 'ブラウザでログイン', onClick: () => { clicked++; } });
+    expect(old.isConnected).toBe(false);
+    old.click();
+    expect(clicked).toBe(0);
   });
   it('onClick が無いボタンは押せない', () => {
     overlay!.setPopupError('x', { label: '待機中' });
