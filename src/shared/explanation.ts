@@ -55,8 +55,12 @@ export function stripVerbBaseLine(raw: string): { text: string; verbBase?: strin
  * 品詞かどうかはラベルを toPosCode にかけて判断する。
  */
 const LABELED_LINE = /^\s*(?:[-・•]\s*|\*\s+)?([^:：|｜]{1,30}?)\s*[:：]\s*(.+?)\s*$/;
-/** そのまま品詞コードとして受け付ける形（英字・. [ ] /）。 */
-const POS_CODE = /^[A-Za-z][A-Za-z.[\]/]*$/;
+/**
+ * そのまま品詞コードとして受け付ける形（プロンプトで指定したコード: N[C] V[I/T] Adj. …）。
+ * 英字だけの形を何でも通すと、ward で AI が「ward: noun (N[C]) — …, so I'll give one line for it.」と
+ * 考えた過程を書いたとき、見出し語の ward が品詞として通り、過程の文が訳語に出た。
+ */
+const POS_CODE = /^(?:[NV](?:\[[A-Za-z/]+\])?|(?:Adj|Adv|Pron|Prep|Conj|Det|Int)\.?)$/i;
 
 /**
  * LLM は指示しても品詞を日本語名や英語の綴りで返すことがある（incremental で「形容詞:」が返り、

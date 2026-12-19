@@ -258,6 +258,26 @@ describe('parseExplanation', () => {
     expect(r.explanation).toBe('文脈ではこう。');
   });
 
+  // ward で、AI が「ward: noun (N[C]) — …, so I'll give one line for it.」と考えた過程を書き、
+  // 英単語のラベル ward が品詞コードとして通って、過程の文が1行目の訳語に出た。
+  it('does not treat an English word label (the headword) as a POS code', () => {
+    const r = parseExplanation(
+      "ward: noun (N[C]) — the word here is used as a noun, so I'll give one line for it.\n" +
+        'N[C]: 病棟・病室 | one of the parts or large rooms into which a hospital is divided\n' +
+        '説明: 文脈ではこう。',
+    );
+    expect(r.senses).toEqual([
+      { pos: 'N[C]', gloss: '病棟・病室', definition: 'one of the parts or large rooms into which a hospital is divided' },
+    ]);
+    expect(r.explanation).toBe('文脈ではこう。');
+  });
+
+  it('does not treat an English word label as a POS code even without 説明', () => {
+    const r = parseExplanation("Note: I'll keep it short.\nN[C]: 病棟 | a room in a hospital");
+    expect(r.senses).toEqual([{ pos: 'N[C]', gloss: '病棟', definition: 'a room in a hospital' }]);
+    expect(r.explanation).toBe('');
+  });
+
   it('ignores reasoning lines placed before the POS lines', () => {
     const r = parseExplanation(
       '名詞として辞書にある品詞は noun のみ。候補 [2] が文脈に合う。\nN[U]: 蒸留・要約 | the process of distilling\n説明: 文脈ではこう。',
