@@ -424,3 +424,23 @@ it('records Prime captions shown side by side as separate history rows (regressi
   expect(mocks.panel.append.mock.calls.slice(3).map(([e]) => e.english)).toEqual(['NO.', 'NO.']);
   emit(null, context, []);
 });
+
+it('translates at most a couple of split Prime rows per caption update', async () => {
+  vi.stubGlobal('location', new URL('https://www.primevideo.com/detail/B0MANY'));
+  document.body.innerHTML = '<div class="atvwebplayersdk-player-container"><video></video></div>';
+  const player = document.querySelector<HTMLElement>('.atvwebplayersdk-player-container')!;
+  const video = player.querySelector('video')!;
+  mocks.request.mockReturnValue(new Promise(() => {}));
+  await chrome.storage.local.set({ truecaseSubtitle: false, dualSubtitle: true });
+  await import('../src/content/index'); await Promise.resolve();
+  const emit = mocks.observe.mock.calls[0][0] as (text: string | null, context: CaptionContext, lines: string[]) => void;
+  const context = { contentId: 'B0MANY', active: true, isAd: false, captionsOff: false, player };
+  const lines = ['LINE ONE.', 'LINE TWO.', 'LINE THREE.', 'LINE FOUR.', `${'LONG '.repeat(80)}.`];
+  video.currentTime = 3;
+  emit(lines.join(' '), context, lines);
+  expect(mocks.panel.append).toHaveBeenCalledTimes(5);
+  const translated = mocks.request.mock.calls.map(([req]) => req).filter((req) => req.type === 'translateLine').map((req) => req.text);
+  // One request for the on-screen line, plus at most two split rows.
+  expect([...translated].sort()).toEqual([lines.join(' '), 'LINE ONE.', 'LINE TWO.'].sort());
+  emit(null, context, []);
+});

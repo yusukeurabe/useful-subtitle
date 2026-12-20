@@ -20,6 +20,9 @@ import type { ErrorResponse } from '../shared/types';
 
 /** 本編とみなす動画の最低尺（秒）。広告・プレビューはこれより短い（作品切替の判定と同じ値）。 */
 const MAIN_VIDEO_MIN_SECONDS = 300;
+/** 同時に出た字幕を別の行に分けたとき、1 回の更新で個別に訳す行数と 1 行の長さの上限。 */
+const MAX_SEPARATE_TRANSLATIONS = 2;
+const MAX_SEPARATE_TRANSLATION_CHARS = 300;
 
 async function main(): Promise<void> {
   const settings = await getSettings();
@@ -327,7 +330,10 @@ async function main(): Promise<void> {
     const validSession = (): boolean => requestGeneration === generation && (
       !youtube || (!isYouTubeAd() && contentId === extractContentId(location.href))
     );
-    for (const entry of separateEntries) {
+    // 同時に出る台詞はふつう 2 つまで。ページに字幕要素が大量にあっても訳のリクエストを
+    // 増やしすぎないよう、個別に訳すのは 1 回の更新につき数行の短い文までにする。
+    for (const entry of separateEntries.slice(0, MAX_SEPARATE_TRANSLATIONS)) {
+      if (entry.english.length > MAX_SEPARATE_TRANSLATION_CHARS) continue;
       void sendRequest({ type: 'translateLine', text: entry.english }).then((res) => {
         if (res.ok && validSession() && requestHistoryGeneration === historyGeneration) {
           panel?.setTranslation(entry.id, res.text, entry.english);
