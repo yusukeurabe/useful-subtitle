@@ -378,3 +378,69 @@ it('records captions in a skipped range when the user seeks back into it (regres
   expect(mocks.panel.append).toHaveBeenCalledTimes(3);
   emit(null, context);
 });
+
+it('records Prime captions shown side by side as separate history rows (regression: two lines joined into one row)', async () => {
+  vi.stubGlobal('location', new URL('https://www.primevideo.com/detail/B0JOINED'));
+  document.body.innerHTML = '<div class="atvwebplayersdk-player-container"><video></video></div>';
+  const player = document.querySelector<HTMLElement>('.atvwebplayersdk-player-container')!;
+  const video = player.querySelector('video')!;
+  Object.defineProperty(video, 'duration', { configurable: true, value: 2642 });
+  mocks.request.mockReturnValue(new Promise(() => {}));
+  await chrome.storage.local.set({ truecaseSubtitle: false });
+  await import('../src/content/index'); await Promise.resolve();
+  const emit = mocks.observe.mock.calls[0][0] as (text: string | null, context: CaptionContext, lines: string[]) => void;
+  const context = { contentId: 'B0JOINED', active: true, isAd: false, captionsOff: false, player };
+  const show = (lines: string[]): void => emit(lines.join(' '), context, lines);
+
+  // Two captions in the player at once (one element each) become two rows, not one joined row.
+  video.currentTime = 5.2;
+  show(['PREVIOUSLY ON "LOST"...', 'HEY, LOCKE. YOU HAVE A MESSAGE. IT\'S GOING ON THE RAFT.']);
+  expect(mocks.panel.append.mock.calls.map(([e]) => e)).toEqual([
+    { id: 1, english: 'PREVIOUSLY ON "LOST"...', videoTime: 5.2 },
+    { id: 2, english: 'HEY, LOCKE. YOU HAVE A MESSAGE. IT\'S GOING ON THE RAFT.', videoTime: 5.2 },
+  ]);
+  // The overlay still shows both captions together.
+  expect(mocks.overlay.renderLine).toHaveBeenLastCalledWith(
+    'PREVIOUSLY ON "LOST"... HEY, LOCKE. YOU HAVE A MESSAGE. IT\'S GOING ON THE RAFT.', expect.anything(), expect.anything());
+
+  // The older caption goes away: the one still showing is not recorded again.
+  video.currentTime = 7;
+  show(['HEY, LOCKE. YOU HAVE A MESSAGE. IT\'S GOING ON THE RAFT.']);
+  expect(mocks.panel.append).toHaveBeenCalledTimes(2);
+
+  // A caption still showing while the next one appears beside it: only the new one is recorded.
+  video.currentTime = 8.9;
+  show(['HEY, LOCKE. YOU HAVE A MESSAGE. IT\'S GOING ON THE RAFT.', 'WHEN THEY GET RESCUED, THEY CAN CONTACT YOUR FAMILY.']);
+  expect(mocks.panel.append).toHaveBeenCalledTimes(3);
+  expect(mocks.panel.append).toHaveBeenLastCalledWith({ id: 3, english: 'WHEN THEY GET RESCUED, THEY CAN CONTACT YOUR FAMILY.', videoTime: 8.9 });
+
+  // A single caption on its own still works as before, and the same line said again later is a new row.
+  emit(null, context, []);
+  video.currentTime = 11;
+  show(['NO.']);
+  emit(null, context, []);
+  video.currentTime = 12;
+  show(['NO.']);
+  expect(mocks.panel.append.mock.calls.slice(3).map(([e]) => e.english)).toEqual(['NO.', 'NO.']);
+  emit(null, context, []);
+});
+
+it('translates at most a couple of split Prime rows per caption update', async () => {
+  vi.stubGlobal('location', new URL('https://www.primevideo.com/detail/B0MANY'));
+  document.body.innerHTML = '<div class="atvwebplayersdk-player-container"><video></video></div>';
+  const player = document.querySelector<HTMLElement>('.atvwebplayersdk-player-container')!;
+  const video = player.querySelector('video')!;
+  mocks.request.mockReturnValue(new Promise(() => {}));
+  await chrome.storage.local.set({ truecaseSubtitle: false, dualSubtitle: true });
+  await import('../src/content/index'); await Promise.resolve();
+  const emit = mocks.observe.mock.calls[0][0] as (text: string | null, context: CaptionContext, lines: string[]) => void;
+  const context = { contentId: 'B0MANY', active: true, isAd: false, captionsOff: false, player };
+  const lines = ['LINE ONE.', 'LINE TWO.', 'LINE THREE.', 'LINE FOUR.', `${'LONG '.repeat(80)}.`];
+  video.currentTime = 3;
+  emit(lines.join(' '), context, lines);
+  expect(mocks.panel.append).toHaveBeenCalledTimes(5);
+  const translated = mocks.request.mock.calls.map(([req]) => req).filter((req) => req.type === 'translateLine').map((req) => req.text);
+  // One request for the on-screen line, plus at most two split rows.
+  expect([...translated].sort()).toEqual([lines.join(' '), 'LINE ONE.', 'LINE TWO.'].sort());
+  emit(null, context, []);
+});

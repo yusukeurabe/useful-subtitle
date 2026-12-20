@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach } from 'vitest';
-import { pickCaptionText } from '../src/content/captionExtractor';
+import { pickCaptionLines, pickCaptionText } from '../src/content/captionExtractor';
 
 const SEL = ['.primary', '.fallback'];
 
@@ -110,5 +110,22 @@ describe('pickCaptionText with stacked caption layers', () => {
     addWindow('Hello');
     addWindow('Hello');
     expect(pickCaptionText(document, YT_SEL, { layerSelector: LAYER })).toBe('Hello');
+  });
+});
+
+describe('pickCaptionLines — 字幕要素ごとに分けて読む', () => {
+  it('Prime の字幕要素が 2 つあれば 2 つの文として返し、つなげた文は pickCaptionText と同じ', () => {
+    const root = document.createElement('div');
+    root.innerHTML = '<span class="atvwebplayersdk-captions-text">PREVIOUSLY ON "LOST"...</span>'
+      + '<span class="atvwebplayersdk-captions-text">HEY, LOCKE. YOU HAVE A MESSAGE.<br>IT\'S GOING ON THE RAFT.</span>';
+    expect(pickCaptionLines(root)).toEqual(['PREVIOUSLY ON "LOST"...', 'HEY, LOCKE. YOU HAVE A MESSAGE. IT\'S GOING ON THE RAFT.']);
+    expect(pickCaptionText(root)).toBe('PREVIOUSLY ON "LOST"... HEY, LOCKE. YOU HAVE A MESSAGE. IT\'S GOING ON THE RAFT.');
+  });
+
+  it('字幕が無い・空なら空配列（pickCaptionText は null）', () => {
+    const root = document.createElement('div');
+    root.innerHTML = '<span class="atvwebplayersdk-captions-text"> </span>';
+    expect(pickCaptionLines(root)).toEqual([]);
+    expect(pickCaptionText(root)).toBeNull();
   });
 });

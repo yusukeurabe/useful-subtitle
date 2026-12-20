@@ -20,6 +20,9 @@ import type { ErrorResponse } from '../shared/types';
 
 /** 本編とみなす動画の最低尺（秒）。広告・プレビューはこれより短い（作品切替の判定と同じ値）。 */
 const MAIN_VIDEO_MIN_SECONDS = 300;
+/** 同時に出た字幕を別の行に分けたとき、1 回の更新で個別に訳す行数と 1 行の長さの上限。 */
+const MAX_SEPARATE_TRANSLATIONS = 2;
+const MAX_SEPARATE_TRANSLATION_CHARS = 300;
 
 async function main(): Promise<void> {
   const settings = await getSettings();
@@ -100,8 +103,12 @@ async function main(): Promise<void> {
   // 履歴パネル。消去ボタン（onClearHistory）は履歴の全消去＋記録位置の初期化を束ねる。
   // 押下後に再生された字幕からまた記録が始まる。panel 自身を参照するので let で先に宣言する。
   let panel: TranscriptPanel | null = null;
+  // いま画面に出ている字幕（Prime の字幕要素ごと）。出続けている字幕を、隣に次の字幕が
+  // 出たときにもう一度記録しないため、新しく出た字幕だけを履歴へ回す。
+  let shownLines: readonly string[] = [];
   const clearHistory = (): void => {
     historyGeneration++;
+    shownLines = [];
     panel?.clear();
     recorder.reset();
     rollingRecorder.reset();
@@ -245,7 +252,7 @@ async function main(): Promise<void> {
   let previousId = '';
   let wasActive = true;
 
-  startCaptionObserver((raw, context) => {
+  startCaptionObserver((raw, context, rawLines) => {
     overlay.syncMount();
     panel?.setVisible(context.active && !context.isAd);
     // ページ離脱・広告開始でも進行中の翻訳を無効化する。履歴は動画 ID 変更時だけ消す。
@@ -273,6 +280,7 @@ async function main(): Promise<void> {
     // 新作品の最初の字幕が履歴の先頭行になる。
     maybeResetForNewTitle();
     if (raw === null) {
+      shownLines = [];
       lineStart.hide(findVideo()?.currentTime ?? NaN);
       cancelTranslation();
       currentText = '';
@@ -293,15 +301,23 @@ async function main(): Promise<void> {
 
     // 巻き戻して記録済み範囲を再生し直している間は履歴へ重複記録しない。
     // 画面上の字幕・翻訳（overlay）は再視聴中も従来どおり表示する。
-    const entry = !panel || text === resumedText ? null
-      : youtube ? rollingRecorder.record(text, videoTime)
-        : recorder.shouldRecord(videoTime, text) ? { id: ++entryId, english: text, videoTime } : null;
-    const recordedId = entry?.id ?? null;
-    if (entry) {
-      panel?.append(entry);
-      // 追加した行を即座にアクティブにする（timeupdate を待たずに反映）。
-      panel?.updateActiveByTime(videoTime);
-    }
+    // Prime は字幕要素ごとに別の行にする。2 つの字幕が同時に出ても 1 行につなげず、
+    // 出続けている字幕の隣に次の字幕が出たときは、新しい字幕だけを記録する。
+    const lines = rawLines ?? [raw];
+    const previousLines = shownLines;
+    shownLines = lines;
+    const freshLines = lines
+      .filter((line) => !previousLines.includes(line))
+      .map((line) => (settings.truecaseSubtitle ? toTrueCase(line) : line));
+    const entries = !panel || text === resumedText ? []
+      : youtube ? [rollingRecorder.record(text, videoTime)].filter((e) => e !== null)
+        : recorder.recordLines(videoTime, freshLines).map((english) => ({ id: ++entryId, english, videoTime }));
+    // 画面の字幕と同じ文の行は、画面用の訳をそのまま使う。別の行（同時に出た字幕）は個別に訳す。
+    const recordedId = entries.find((e) => e.english === text)?.id ?? null;
+    const separateEntries = entries.filter((e) => e.id !== recordedId);
+    for (const entry of entries) panel?.append(entry);
+    // 追加した行を即座にアクティブにする（timeupdate を待たずに反映）。
+    if (entries.length > 0) panel?.updateActiveByTime(videoTime);
 
     if (!settings.dualSubtitle) {
       overlay.setTranslation({ kind: 'none' });
@@ -314,6 +330,16 @@ async function main(): Promise<void> {
     const validSession = (): boolean => requestGeneration === generation && (
       !youtube || (!isYouTubeAd() && contentId === extractContentId(location.href))
     );
+    // 同時に出る台詞はふつう 2 つまで。ページに字幕要素が大量にあっても訳のリクエストを
+    // 増やしすぎないよう、個別に訳すのは 1 回の更新につき数行の短い文までにする。
+    for (const entry of separateEntries.slice(0, MAX_SEPARATE_TRANSLATIONS)) {
+      if (entry.english.length > MAX_SEPARATE_TRANSLATION_CHARS) continue;
+      void sendRequest({ type: 'translateLine', text: entry.english }).then((res) => {
+        if (res.ok && validSession() && requestHistoryGeneration === historyGeneration) {
+          panel?.setTranslation(entry.id, res.text, entry.english);
+        }
+      });
+    }
     const translate = (): void => {
       translationTimer = undefined;
       if (!validSession() || version !== lineVersion) return;

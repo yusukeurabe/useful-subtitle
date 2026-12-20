@@ -163,3 +163,32 @@ describe('YouTube の途中字幕の統合', () => {
     expect(r.record('Next line', 34)?.id).toBe(3);
   });
 });
+
+describe('createTranscriptRecorder.recordLines — 同時に出た複数の字幕', () => {
+  it('同じ時刻に出た 2 つの字幕はどちらも記録する（shouldRecord だと 2 つ目が視聴済みで落ちる）', () => {
+    const r = createTranscriptRecorder();
+    expect(r.recordLines(5.2, ['Previously on lost...', 'Hey, Locke.'])).toEqual(['Previously on lost...', 'Hey, Locke.']);
+    expect(r.recordLines(8.9, ['When they get rescued,'])).toEqual(['When they get rescued,']);
+  });
+
+  it('巻き戻して同じ場面を見直したときは、どちらも記録しない', () => {
+    const r = createTranscriptRecorder();
+    r.recordLines(5.2, ['Previously on lost...', 'Hey, Locke.']);
+    r.recordLines(20, ['Later line']);
+    r.breakRange();
+    expect(r.recordLines(5.2, ['Previously on lost...', 'Hey, Locke.'])).toEqual([]);
+  });
+
+  it('別の区間で記録済みの字幕だけを落とし、新しい字幕は記録する', () => {
+    const r = createTranscriptRecorder();
+    r.recordLines(10, ['Old line']);
+    r.breakRange();
+    expect(r.recordLines(12, ['Old line', 'New line'])).toEqual(['New line']);
+  });
+
+  it('空なら何も記録せず、視聴済み区間も広げない', () => {
+    const r = createTranscriptRecorder();
+    expect(r.recordLines(3, [])).toEqual([]);
+    expect(r.shouldRecord(3, 'First')).toBe(true);
+  });
+});

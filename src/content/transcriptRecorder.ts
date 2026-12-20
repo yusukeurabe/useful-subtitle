@@ -20,6 +20,12 @@ export interface TranscriptRecorder {
    * 記録する場合（true）は視聴済み区間を広げる副作用を持つ。
    */
   shouldRecord(videoTime: number, english?: string): boolean;
+  /**
+   * 同じ瞬間に新しく出た複数の字幕（Prime の字幕要素ごと）のうち、履歴へ新規記録すべきものを返す。
+   * 1 つでも記録すれば視聴済み区間を広げる。{@link shouldRecord} は同じ時刻の 2 つ目を
+   * 視聴済みとして捨てるので、同時に出た字幕はこちらでまとめて判定する。
+   */
+  recordLines(videoTime: number, lines: readonly string[]): string[];
   /** シークを受けて、いまの視聴済み区間を閉じる（次の字幕から新しい区間）。 */
   breakRange(): void;
   /**
@@ -118,14 +124,21 @@ export function createTranscriptRecorder(): TranscriptRecorder {
   const recorded = createRecordedCaptions();
   let sequence = 0;
 
-  return {
-    shouldRecord(videoTime: number, english?: string): boolean {
-      if (coverage.covers(videoTime)) return false;
-      if (english !== undefined && recorded.has(english, videoTime, coverage.runFor(videoTime))) return false;
-      coverage.add(videoTime);
+  const recordLines = (videoTime: number, lines: readonly (string | undefined)[]): (string | undefined)[] => {
+    if (lines.length === 0 || coverage.covers(videoTime)) return [];
+    const run = coverage.runFor(videoTime);
+    const fresh = lines.filter((english) => english === undefined || !recorded.has(english, videoTime, run));
+    if (fresh.length === 0) return [];
+    coverage.add(videoTime);
+    for (const english of fresh) {
       if (english !== undefined) recorded.set(++sequence, english, videoTime, coverage.currentRun() ?? -1);
-      return true;
-    },
+    }
+    return fresh;
+  };
+
+  return {
+    shouldRecord: (videoTime: number, english?: string): boolean => recordLines(videoTime, [english]).length > 0,
+    recordLines: (videoTime: number, lines: readonly string[]): string[] => recordLines(videoTime, lines) as string[],
     breakRange: coverage.breakRange,
     restartCoverage: coverage.reset,
     reset(): void {

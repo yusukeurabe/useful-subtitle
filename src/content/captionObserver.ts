@@ -1,4 +1,4 @@
-import { pickCaptionText } from './captionExtractor';
+import { pickCaptionLines } from './captionExtractor';
 import {
   CAPTION_TEXT_SELECTORS,
   PLAYER_CONTAINER_SELECTORS,
@@ -30,7 +30,8 @@ const PRIME_CAPTIONS_OFF = [
 
 /** 字幕とページ状態をフレーム単位で読み、同じ文字でも動画が変われば通知する。 */
 export function startCaptionObserver(
-  onChange: (text: string | null, context: CaptionContext) => void,
+  /** `lines` は字幕要素ごとの文（`text` はそれをつないだもの）。履歴を台詞ごとの行に分けるのに使う。 */
+  onChange: (text: string | null, context: CaptionContext, lines: readonly string[]) => void,
   /**
    * Prime のプレイヤーに出た「番組名＋話」のラベルが変わったら呼ぶ（読めないときは呼ばない）。
    * ラベルはコントロールが出ている間しかページに無いので、字幕とは別に毎フレーム読む。
@@ -65,17 +66,18 @@ export function startCaptionObserver(
         : [...document.querySelectorAll(PRIME_CAPTIONS_OFF)].some(button => button.closest(PRIME_PLAYER)),
       player,
     };
-    const text = context.active && !context.isAd && !context.captionsOff
+    const lines = context.active && !context.isAd && !context.captionsOff
       ? youtube
-        ? pickCaptionText(document, YOUTUBE_CAPTION_SELECTORS, { layerSelector: YOUTUBE_CAPTION_LAYER_SELECTOR })
-        : pickCaptionText(document, CAPTION_TEXT_SELECTORS)
-      : null;
+        ? pickCaptionLines(document, YOUTUBE_CAPTION_SELECTORS, { layerSelector: YOUTUBE_CAPTION_LAYER_SELECTOR })
+        : pickCaptionLines(document, CAPTION_TEXT_SELECTORS)
+      : [];
+    const text = lines.join(' ') || null;
     if (text !== last || !previous || Object.keys(context).some(
       (key) => context[key as keyof CaptionContext] !== previous![key as keyof CaptionContext],
     )) {
       last = text;
       previous = context;
-      onChange(text, context);
+      onChange(text, context, lines);
     }
   };
 
