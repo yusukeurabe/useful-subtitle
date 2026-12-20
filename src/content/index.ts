@@ -18,6 +18,9 @@ import { sendRequest } from '../shared/messages';
 import { parseExplanation, parseSentenceMeaning } from '../shared/explanation';
 import type { ErrorResponse } from '../shared/types';
 
+/** 本編とみなす動画の最低尺（秒）。広告・プレビューはこれより短い（作品切替の判定と同じ値）。 */
+const MAIN_VIDEO_MIN_SECONDS = 300;
+
 async function main(): Promise<void> {
   const settings = await getSettings();
   const youtube = isYouTube();
@@ -151,21 +154,52 @@ async function main(): Promise<void> {
   // Prime は作品コード＋本編の尺、YouTube は動画 ID のみで切り替えを判定する。
   const titleSwitch = createTitleSwitchDetector({ useDuration: !youtube });
 
+  const resetForNewTitle = (): void => {
+    generation++;
+    notifyContextChanged();
+    timeline.clear();
+    lineStart.clear();
+    clearHistory();
+    cancelTranslation();
+    overlay.clearLine();
+  };
   // 作品が本当に切り替わったときだけ履歴を全消去し、記録位置も初期化する。
   const maybeResetForNewTitle = (): void => {
     const switched = titleSwitch.check({
       id: extractContentId(location.href),
       durationRaw: findVideo()?.duration ?? NaN,
     });
-    if (switched) {
-      generation++;
-      notifyContextChanged();
-      timeline.clear();
-      lineStart.clear();
-      clearHistory();
-      cancelTranslation();
-      overlay.clearLine();
+    if (switched) resetForNewTitle();
+  };
+
+  // 本編の動画が最後に読み込みを始めた時点の履歴 ID（それより後の行は、いま見ている話のもの）。
+  // 本編の video がまだ分からなければ null。
+  let loadMarkerId: number | null = null;
+  let mainVideo: HTMLVideoElement | null = null;
+  const markMainVideoLoad = (e: Event): void => {
+    const video = e.target;
+    if (!(video instanceof HTMLVideoElement)) return;
+    if ((e.type === 'emptied' || e.type === 'loadstart') && video === mainVideo) {
+      loadMarkerId = entryId; // 同じ video で次の話を読み込み始めた
+    } else if (e.type === 'durationchange' && video !== mainVideo
+      && Number.isFinite(video.duration) && video.duration >= MAIN_VIDEO_MIN_SECONDS) {
+      mainVideo = video; // 本編の video が（新しく）分かった。広告・プレビューは尺が短いので除く
+      loadMarkerId = entryId;
     }
+  };
+
+  // プレイヤーの「番組名＋話」が変わった＝別の話。尺がまったく同じ話どうしでも見分けられる。
+  // ラベルはコントロールが出ている間しか読めず、気づくのが遅れることがあるので、
+  // 本編がいまの話を読み込み始めた後に記録した行（新しい話の行）は残し、それより前だけ消す。
+  const onTitleLabel = (label: string): void => {
+    if (!titleSwitch.checkLabel(label)) return;
+    const marker = loadMarkerId;
+    if (marker === null) {
+      resetForNewTitle();
+      return;
+    }
+    timeline.clear();
+    panel?.clear((entry) => entry.id > marker);
   };
 
   if (panel && !youtube) {
@@ -173,7 +207,8 @@ async function main(): Promise<void> {
     // （新しい動画を時刻 0 付近から記録できるように）、加えて作品が本当に変わったかを
     // 判定して履歴を全消去する。メディアイベントはバブリングしないため document の
     // キャプチャ段で受ける。
-    const handleMediaLoad = (): void => {
+    const handleMediaLoad = (e: Event): void => {
+      markMainVideoLoad(e);
       // 区間だけ忘れる。履歴に残っている行は覚えたままにし、同じ字幕を二重に足さない。
       recorder.restartCoverage();
       maybeResetForNewTitle();
@@ -303,7 +338,7 @@ async function main(): Promise<void> {
     } else {
       translate();
     }
-  });
+  }, panel && !youtube ? onTitleLabel : undefined);
 
   console.info('[Useful Subtitle] active on', location.hostname);
 }

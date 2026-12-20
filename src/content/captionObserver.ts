@@ -5,7 +5,7 @@ import {
   YOUTUBE_CAPTION_LAYER_SELECTOR,
   YOUTUBE_CAPTION_SELECTORS,
 } from '../shared/selectors';
-import { extractContentId } from './contentIdentity';
+import { extractContentId, readPrimeTitleLabel } from './contentIdentity';
 import { isYouTube, isYouTubeAd, youtubePlayer, youtubeVideoId } from './site';
 
 export interface CaptionObserver {
@@ -31,9 +31,15 @@ const PRIME_CAPTIONS_OFF = [
 /** 字幕とページ状態をフレーム単位で読み、同じ文字でも動画が変われば通知する。 */
 export function startCaptionObserver(
   onChange: (text: string | null, context: CaptionContext) => void,
+  /**
+   * Prime のプレイヤーに出た「番組名＋話」のラベルが変わったら呼ぶ（読めないときは呼ばない）。
+   * ラベルはコントロールが出ている間しかページに無いので、字幕とは別に毎フレーム読む。
+   */
+  onTitleLabel?: (label: string) => void,
 ): CaptionObserver {
   const youtube = isYouTube();
   let last: string | null = null;
+  let lastLabel: string | null = null;
   let previous: CaptionContext | undefined;
   let frame: number | null = null;
   let navigating = false;
@@ -42,6 +48,13 @@ export function startCaptionObserver(
   const read = (): void => {
     frame = null;
     if (stopped) return;
+    if (!youtube && onTitleLabel) {
+      const label = readPrimeTitleLabel(document);
+      if (label !== null && label !== lastLabel) {
+        lastLabel = label;
+        onTitleLabel(label);
+      }
+    }
     const player = youtube ? youtubePlayer() : null;
     const context: CaptionContext = {
       contentId: extractContentId(location.href),
