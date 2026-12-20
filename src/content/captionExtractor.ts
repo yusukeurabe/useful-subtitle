@@ -46,22 +46,26 @@ export interface PickCaptionOptions {
 }
 
 /**
- * DOM ルートから現在の字幕テキストを取り出す。
+ * DOM ルートから、いま出ている字幕を字幕要素（YouTube は層）ごとに取り出す。
  * - セレクタは優先順に試し、最初に非空のテキストが取れたものを採用。
- * - 複数行・装飾（要素内の子要素や <br>、および複数要素）はスペースで区切って
- *   結合し、見えない文字と余分な空白を畳んで trim する。
+ * - 要素内の複数行・装飾（子要素や <br>）はスペースで区切って 1 つの文にし、
+ *   見えない文字と余分な空白を畳んで trim する。
  * - layerSelector があれば、同じ文を重ね描きした層は 1 回だけ読む。
- * - 見つからない/空なら null。
+ * - 見つからない/空なら空配列。
+ *
+ * Prime は字幕 1 枚を 1 つの要素で描くので、要素が 2 つあれば別々の台詞
+ * （同時に話す 2 人、または前の字幕が消えきらないうちに次の字幕が出た）。
+ * 履歴はこの単位で行に分ける。
  */
-export function pickCaptionText(
+export function pickCaptionLines(
   root: ParentNode,
   selectors: readonly string[] = CAPTION_TEXT_SELECTORS,
   { layerSelector }: PickCaptionOptions = {},
-): string | null {
+): string[] {
   for (const sel of selectors) {
     const nodes = Array.from(root.querySelectorAll(sel));
     if (nodes.length === 0) continue;
-    // 層ごとにノードをまとめる（層が無ければノード単位＝従来どおり全部連結）。
+    // 層ごとにノードをまとめる（層が無ければノード単位）。
     const layers = new Map<Element, Element[]>();
     for (const node of nodes) {
       const layer = (layerSelector && node.closest(layerSelector)) || node;
@@ -76,8 +80,19 @@ export function pickCaptionText(
       if (layerSelector && texts.includes(text)) continue;
       texts.push(text);
     }
-    const text = texts.join(' ');
-    if (text) return text;
+    if (texts.length > 0) return texts;
   }
-  return null;
+  return [];
+}
+
+/**
+ * DOM ルートから現在の字幕テキストを取り出す（画面に出す 1 行）。
+ * {@link pickCaptionLines} の各字幕をスペースでつなぐ。見つからない/空なら null。
+ */
+export function pickCaptionText(
+  root: ParentNode,
+  selectors: readonly string[] = CAPTION_TEXT_SELECTORS,
+  options: PickCaptionOptions = {},
+): string | null {
+  return pickCaptionLines(root, selectors, options).join(' ') || null;
 }
