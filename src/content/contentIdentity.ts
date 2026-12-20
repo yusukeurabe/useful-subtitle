@@ -45,7 +45,12 @@ export interface TitleSwitchOptions {
   useDuration?: boolean;
   /** 本編とみなす最低尺（秒）。これ未満の duration は尺シグナルとして無視。既定 300。 */
   minTitleSeconds?: number;
-  /** 尺が「変わった」とみなす差の閾値（秒）。微小ゆらぎを吸収。既定 1。 */
+  /**
+   * 尺が「変わった」とみなす差の閾値（秒）。この値以上の差で切替とみなす。既定 0.5。
+   * Prime の尺は整数秒で、同じ話なら値は揺れない。一方、シーズンページは全話で URL が同じで、
+   * 隣の話と尺が 1 秒しか違わないことがある（Lost S2 第3話 2641 秒・第4話 2642 秒）。
+   * 以前の「1 秒より大きい差」ではこれを同じ話とみなし、前の話の字幕履歴が残って混ざった。
+   */
   durationToleranceSeconds?: number;
 }
 
@@ -55,7 +60,7 @@ export interface TitleSwitchOptions {
  */
 export function createTitleSwitchDetector(opts: TitleSwitchOptions = {}): TitleSwitchDetector {
   const minTitleSeconds = opts.minTitleSeconds ?? 300;
-  const tol = opts.durationToleranceSeconds ?? 1;
+  const tol = opts.durationToleranceSeconds ?? 0.5;
 
   let lastId: string | null = null;
   let lastDuration: number | null = null;
@@ -69,7 +74,7 @@ export function createTitleSwitchDetector(opts: TitleSwitchOptions = {}): TitleS
       const hasBaseline = lastId !== null || lastDuration !== null;
       const idChanged = id !== '' && lastId !== null && id !== lastId;
       const durChanged =
-        effDur !== null && lastDuration !== null && Math.abs(effDur - lastDuration) > tol;
+        effDur !== null && lastDuration !== null && Math.abs(effDur - lastDuration) >= tol;
       const switched = hasBaseline && (idChanged || durChanged);
 
       // 基準更新: 空文字は良い基準を上書きしない／短尺・NaN は尺基準を上書きしない。
