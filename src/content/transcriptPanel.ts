@@ -96,8 +96,11 @@ export interface TranscriptPanel {
   setTranslation(id: number, japanese: string, expectedEnglish?: string): void;
   /** 動画の現在再生位置（秒）から、いま再生中の行を判定して .active を付け替える。 */
   updateActiveByTime(currentTime: number): void;
-  /** 履歴を全消去する（別作品・別エピソードへ切り替えたときに呼ぶ）。 */
-  clear(): void;
+  /**
+   * 履歴を消す（別作品・別エピソードへ切り替えたときに呼ぶ）。`keep` を渡すと、true を返した行は
+   * 残す（話の切り替えに遅れて気づいたとき、もう記録した新しい話の行を消さないため）。
+   */
+  clear(keep?: (entry: TranscriptEntry) => boolean): void;
   /** 開いて表示中のパネル（カード）のビューポート座標。閉じている・非表示なら null。字幕のポップアップを被せないため。 */
   occupiedRect(): DOMRect | null;
   destroy(): void;
@@ -1441,15 +1444,21 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
 
   // 履歴を全消去する（別作品・別エピソードへの切り替え時に呼ぶ）。行・対応表・
   // アクティブ行・追従状態を初期化し、開いていればホバーカードも閉じる。
-  function clear(): void {
+  function clear(keep?: (entry: TranscriptEntry) => boolean): void {
     // 消える行を指したままのカードを残さない。作品の切り替え時なので一時停止は再開しない。
     hideHoverPopup(false);
-    list.replaceChildren();
-    rows.length = 0;
-    jaById.clear();
     clearRowDwell();
-    for (const item of entriesById.values()) resetRowMeaning(item.rm); // 遅れた応答を無効化
-    entriesById.clear();
+    const kept = keep ? rows.filter((r) => keep(r.entry)) : [];
+    const keptIds = new Set(kept.map((r) => r.entry.id));
+    for (const [id, item] of entriesById) {
+      if (keptIds.has(id)) continue;
+      resetRowMeaning(item.rm); // 遅れた応答を無効化
+      entriesById.delete(id);
+      jaById.delete(id);
+    }
+    list.replaceChildren(...kept.map((r) => r.el));
+    rows.splice(0, rows.length, ...kept);
+    if (activeRow) activeRow.classList.remove('active');
     activeRow = null;
     following = true; // 新しい作品は最下部へ追従させる
     lastAutoScrollTop = -1;

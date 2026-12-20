@@ -22,6 +22,15 @@ export const PLAYPAUSE_BUTTON_SELECTORS: readonly string[] = [
   '[aria-label="Play"]',
 ];
 
+/**
+ * プレイヤー左上の番組名（「Lost」）と話（「S2 E4 Everybody Hates Hugo」）。シーズンページは
+ * 全話で URL が同じなので、話の切り替えを見分ける手がかりにする。コントロールが出ている間しか無い。
+ */
+export const PRIME_TITLE_TEXT_SELECTOR = '.atvwebplayersdk-title-text';
+export const PRIME_EPISODE_INFO_SELECTOR = '.atvwebplayersdk-episode-info';
+/** 終盤に出る「次のエピソード」カード。中の番組名・話は次の話のものなので読まない。 */
+export const PRIME_NEXT_UP_CARD_SELECTOR = '.atvwebplayersdk-nextupcard-wrapper';
+
 /** カスタム字幕オーバーレイの取り付け先候補（先頭から順に探す）。 */
 export const PLAYER_CONTAINER_SELECTORS: readonly string[] = [
   '.atvwebplayersdk-player-container',

@@ -1,4 +1,9 @@
 import { isYouTube, youtubeVideoId } from './site';
+import {
+  PRIME_EPISODE_INFO_SELECTOR,
+  PRIME_NEXT_UP_CARD_SELECTOR,
+  PRIME_TITLE_TEXT_SELECTOR,
+} from '../shared/selectors';
 
 /**
  * Prime Video の「いま見ている作品」を見分ける純粋ロジック。
@@ -38,6 +43,13 @@ export interface TitleSwitchInput {
 export interface TitleSwitchDetector {
   /** 作品が切り替わったと判定したら true（＝履歴を消すべき）。基準も更新する。 */
   check(input: TitleSwitchInput): boolean;
+  /**
+   * プレイヤーに出ている「番組名＋話」のラベル（{@link readPrimeTitleLabel}）で切替を判定する。
+   * 前に見えたラベルと違えば true。読めない（null）ときは何もしない。尺がまったく同じ話どうしを
+   * 見分けるためのもの。ラベルはコントロールが出ている間しか読めないので、切替に気づくのが
+   * 遅れることがある（呼び出し側は、新しい話の行を残して消すこと）。
+   */
+  checkLabel(label: string | null): boolean;
 }
 
 export interface TitleSwitchOptions {
@@ -45,7 +57,12 @@ export interface TitleSwitchOptions {
   useDuration?: boolean;
   /** 本編とみなす最低尺（秒）。これ未満の duration は尺シグナルとして無視。既定 300。 */
   minTitleSeconds?: number;
-  /** 尺が「変わった」とみなす差の閾値（秒）。微小ゆらぎを吸収。既定 1。 */
+  /**
+   * 尺が「変わった」とみなす差の閾値（秒）。この値以上の差で切替とみなす。既定 0.5。
+   * Prime の尺は整数秒で、同じ話なら値は揺れない。一方、シーズンページは全話で URL が同じで、
+   * 隣の話と尺が 1 秒しか違わないことがある（Lost S2 第3話 2641 秒・第4話 2642 秒）。
+   * 以前の「1 秒より大きい差」ではこれを同じ話とみなし、前の話の字幕履歴が残って混ざった。
+   */
   durationToleranceSeconds?: number;
 }
 
@@ -55,10 +72,14 @@ export interface TitleSwitchOptions {
  */
 export function createTitleSwitchDetector(opts: TitleSwitchOptions = {}): TitleSwitchDetector {
   const minTitleSeconds = opts.minTitleSeconds ?? 300;
-  const tol = opts.durationToleranceSeconds ?? 1;
+  const tol = opts.durationToleranceSeconds ?? 0.5;
 
   let lastId: string | null = null;
   let lastDuration: number | null = null;
+  // 最後に読めた「番組名＋話」のラベル（まだ一度も読めていなければ null）。id・尺で切替を
+  // 検知しても消さない。新しい話のラベルが見えたときにもう一度 true になるが、呼び出し側は
+  // その読み込み以降の行を残して消すので、尺で消した後なら何も消えない（二重に消しても無害）。
+  let lastLabel: string | null = null;
 
   return {
     check({ id, durationRaw }: TitleSwitchInput): boolean {
@@ -69,7 +90,7 @@ export function createTitleSwitchDetector(opts: TitleSwitchOptions = {}): TitleS
       const hasBaseline = lastId !== null || lastDuration !== null;
       const idChanged = id !== '' && lastId !== null && id !== lastId;
       const durChanged =
-        effDur !== null && lastDuration !== null && Math.abs(effDur - lastDuration) > tol;
+        effDur !== null && lastDuration !== null && Math.abs(effDur - lastDuration) >= tol;
       const switched = hasBaseline && (idChanged || durChanged);
 
       // 基準更新: 空文字は良い基準を上書きしない／短尺・NaN は尺基準を上書きしない。
@@ -78,5 +99,33 @@ export function createTitleSwitchDetector(opts: TitleSwitchOptions = {}): TitleS
 
       return switched;
     },
+    checkLabel(raw: string | null): boolean {
+      const label = normalizeLabel(raw);
+      if (!label || label === lastLabel) return false;
+      const switched = lastLabel !== null;
+      lastLabel = label;
+      return switched;
+    },
   };
+}
+
+const normalizeLabel = (label: string | null): string => (label ?? '').replace(/\s+/g, ' ').trim();
+
+/**
+ * Prime のプレイヤー左上にある「番組名」と「話（S2 E4 Everybody Hates Hugo など）」を読み、
+ * 「Lost / S2 E4 Everybody Hates Hugo」の形で返す。映画など話の表示が無ければ番組名だけ。
+ * どちらも、コントロール（再生ボタンなど）が出ている間しかページに無い。無ければ null。
+ * 終盤に出る「次のエピソード」カードの中の表示は、次の話のものなので読まない。
+ */
+export function readPrimeTitleLabel(root: ParentNode): string | null {
+  const pick = (selector: string): string => {
+    for (const el of root.querySelectorAll(selector)) {
+      if (el.closest(PRIME_NEXT_UP_CARD_SELECTOR)) continue;
+      const text = normalizeLabel(el.textContent);
+      if (text) return text;
+    }
+    return '';
+  };
+  const label = [pick(PRIME_TITLE_TEXT_SELECTOR), pick(PRIME_EPISODE_INFO_SELECTOR)].filter(Boolean).join(' / ');
+  return label || null;
 }

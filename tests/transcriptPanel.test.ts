@@ -231,6 +231,31 @@ describe('createTranscriptPanel — 現在再生行のハイライト', () => {
     expect(activeIndex()).toBe(1);
   });
 
+  it('clear(keep) は残す行だけを時刻順のまま残し、消した行の和訳は後から届いても入らない', () => {
+    panel = createTranscriptPanel({ onSeek: () => {} });
+    // 前の話（id 1〜3）の行の間に、新しい話（id 4・5）の行が時刻順で混ざっている。
+    panel.append({ id: 1, english: 'old a', videoTime: 600 });
+    panel.append({ id: 2, english: 'old b', videoTime: 640 });
+    panel.append({ id: 3, english: 'old c', videoTime: 700 });
+    panel.append({ id: 4, english: 'new a', videoTime: 610 });
+    panel.append({ id: 5, english: 'new b', videoTime: 650 });
+    panel.updateActiveByTime(645);
+    expect(rowsOf()[activeIndex()].querySelector('.en')!.textContent).toBe('old b');
+
+    panel.clear((entry) => entry.id > 3);
+    expect(rowsOf().map((r) => r.querySelector('.en')!.textContent)).toEqual(['new a', 'new b']);
+    expect(activeIndex()).toBe(-1); // 消えた行を active のまま持たない
+    panel.updateActiveByTime(655);
+    expect(activeIndex()).toBe(1);
+
+    panel.setTranslation(2, '古い和訳');
+    panel.setTranslation(5, '新しい和訳');
+    expect(rowsOf()[1].querySelector('.ja')!.textContent).toBe('新しい和訳');
+    // 消した行と同じ ID が来ても、新しい行として入る（古い行の名残が無い）。
+    panel.append({ id: 2, english: 'again', videoTime: 620 });
+    expect(rowsOf().map((r) => r.querySelector('.en')!.textContent)).toEqual(['new a', 'again', 'new b']);
+  });
+
   it('履歴が空でも updateActiveByTime は何もせず例外を出さない', () => {
     panel = createTranscriptPanel({ onSeek: () => {} });
     expect(() => panel!.updateActiveByTime(50)).not.toThrow();

@@ -87,6 +87,20 @@ describe('createTitleSwitchDetector — 作品切替の判定', () => {
     expect(d.check(movie('B0A', 2520.4))).toBe(false);
   });
 
+  it('尺が1秒だけ違うエピソードへの切替も拾う（Lost S2 第3話 2641秒→第4話 2642秒）', () => {
+    // Prime のシーズンページは全話で URL が同じなので、尺だけが頼り。尺は整数秒で返る。
+    const d = createTitleSwitchDetector();
+    d.check(movie('0P9CCXWK5VSHK9AZDKVWP6NCPL', 2641));
+    expect(d.check(movie('0P9CCXWK5VSHK9AZDKVWP6NCPL', 2641))).toBe(false); // 同じ話の再生中
+    expect(d.check(movie('0P9CCXWK5VSHK9AZDKVWP6NCPL', 2642))).toBe(true); // 次の話へ
+  });
+
+  it('既定でも、1秒未満の尺のゆらぎでは消さない', () => {
+    const d = createTitleSwitchDetector();
+    d.check(movie('B0A', 2642));
+    expect(d.check(movie('B0A', 2642.3))).toBe(false);
+  });
+
   it('id が無くても尺だけで切替を拾える（非破壊の backstop）', () => {
     const d = createTitleSwitchDetector();
     d.check(movie('', 2520)); // id 無し、尺で基準
