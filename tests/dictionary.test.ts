@@ -556,3 +556,27 @@ describe('verbBaseCandidates', () => {
     expect(verbBaseCandidates('dirty')).toEqual([]);
   });
 });
+
+describe('アクセント付きの語', () => {
+  it('末尾・先頭のアクセント付きの文字を落とさない', () => {
+    expect(normalizeWord('voilà!')).toBe('voilà');
+    expect(normalizeWord('"Éclair"')).toBe('éclair');
+    expect(normalizeWord('VOILÀ'.normalize('NFD'))).toBe('voilà');
+    expect(cambridgeUrl('voilà')).toBe('https://dictionary.cambridge.org/us/dictionary/english/voil%C3%A0');
+  });
+
+  it("アクセント付きの文字の後の 's も外す", () => {
+    expect(dictionaryHeadword("fiancée's")).toBe('fiancée');
+    expect(dictionaryHeadword("fiancé'")).toBe('fiancé');
+  });
+
+  it.each([['voilà', 'voila'], ['naïve', 'naive'], ['résumé', 'resume'], ['cafés', 'cafe']])(
+    '%s から %s への転送は同じ語とみなす', (word, target) => {
+      expect(isRelatedHeadword(word, target)).toBe(true);
+    },
+  );
+
+  it('déjà から deja-vu への転送は別の語とみなす', () => {
+    expect(isRelatedHeadword('déjà', 'deja-vu')).toBe(false);
+  });
+});

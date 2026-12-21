@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseExplanation, parseSentenceMeaning } from '../src/shared/explanation';
+import { parseExplanation, parseSentenceMeaning, stripVerbBaseLine } from '../src/shared/explanation';
 
 describe('parseExplanation', () => {
   it('「原形: soil」の行を読み取り、品詞行・説明からは除く', () => {
@@ -325,5 +325,11 @@ describe('parseSentenceMeaning', () => {
     const r = parseSentenceMeaning('   ');
     expect(r.translation).toBe('');
     expect(r.explanation).toBe('');
+  });
+});
+
+describe('stripVerbBaseLine のアクセント付きの原形', () => {
+  it('「原形: sauté」を読み取る', () => {
+    expect(stripVerbBaseLine('原形: sauté\nV[T]: 炒める')).toEqual({ text: 'V[T]: 炒める', verbBase: 'sauté' });
   });
 });
