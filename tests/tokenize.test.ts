@@ -68,3 +68,21 @@ describe('tokenizeLine', () => {
     ]);
   });
 });
+
+describe('アクセント付きの語', () => {
+  it('アクセント付きの文字も語の一部にする', () => {
+    expect(words('And voilà! Done.')).toEqual(['And', 'voilà', 'Done']);
+    expect(words("VOILÀ, my fiancée's naïve café-owner")).toEqual(['VOILÀ', 'my', "fiancée's", 'naïve', 'café-owner']);
+    expect(words('Éclairs à la carte')).toEqual(['Éclairs', 'à', 'la', 'carte']);
+  });
+
+  it('文字とアクセントが分かれた表記（NFD）でも1語にし、元の文字列に戻せる', () => {
+    const line = 'And voilà!'.normalize('NFD');
+    expect(words(line)).toEqual(['And', 'voilà'.normalize('NFD')]);
+    expect(text(line)).toBe(line);
+  });
+
+  it('×・÷ は語にしない', () => {
+    expect(words('two×three÷four')).toEqual(['two', 'three', 'four']);
+  });
+});

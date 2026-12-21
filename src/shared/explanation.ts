@@ -1,3 +1,5 @@
+import { LETTERS } from './letters';
+
 /** 1 つの品詞とその一般訳。フレーズ・旧形式は pos=null。 */
 export interface WordSense {
   /** Cambridge 式の品詞コード（"V[I/T]" / "N[C]" / "Adj." …）。フレーズ・旧形式は null。 */
@@ -22,7 +24,9 @@ export interface ParsedExplanation {
 }
 
 /** 「原形: soil」の行（AI が返す・キャッシュに残す形）。 */
-const VERB_BASE_LINE = /^\s*(?:[-・•]\s*|\*\s+)?\**原形\**\s*[:：]\s*\**\s*([A-Za-z][A-Za-z'’-]*)\s*\**\s*$/;
+const VERB_BASE_LINE = new RegExp(
+  String.raw`^\s*(?:[-・•]\s*|\*\s+)?\**原形\**\s*[:：]\s*\**\s*([${LETTERS}][${LETTERS}'’-]*)\s*\**\s*$`,
+);
 
 /** 原形の行を書く（キャッシュに残す正規の形）。 */
 export function verbBaseLine(word: string): string {

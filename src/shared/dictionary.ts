@@ -1,3 +1,5 @@
+import { LETTERS, stripAccents } from './letters';
+
 /** Cambridge の見出し語の定義（品詞ごと）。 */
 export interface DefinitionGroup {
   /** その見出しの品詞（"adjective"。1つの見出しに品詞が複数あれば "adverb, adjective"）。 */
@@ -42,8 +44,8 @@ function withDefinitions(info: WordInfo, definitions: DefinitionGroup[]): WordIn
   return definitions.length > 0 ? { ...info, definitions } : info;
 }
 
-// 許可する語の構成文字（英字・数字・内部アポストロフィ・ハイフン）。
-const KEEP = "A-Za-z0-9'’\\-";
+// 許可する語の構成文字（アクセント付きを含む英字・数字・内部アポストロフィ・ハイフン）。
+const KEEP = `${LETTERS}0-9'’\\-`;
 
 /**
  * 選択文字列を辞書照合・URL生成用に正規化する。
@@ -51,6 +53,7 @@ const KEEP = "A-Za-z0-9'’\\-";
  */
 export function normalizeWord(selection: string): string {
   return selection
+    .normalize('NFC')
     .trim()
     .replace(/\s+/g, ' ')
     .replace(new RegExp(`^[^${KEEP}]+`), '')
@@ -60,7 +63,8 @@ export function normalizeWord(selection: string): string {
 
 // 語末に付いて辞書の見出し語には無い形にする短縮（所有格・be/have/will/would/am の短縮）。
 // n't は外さない：don't・won't・can't は辞書の見出し語で、外すと発音も意味も変わる（won't → wo）。
-const CLITIC_RE = /^(.*[a-z0-9])'(?:s|ll|ve|re|d|m)$/;
+const CLITIC_RE = new RegExp(`^(.*[${LETTERS}0-9])'(?:s|ll|ve|re|d|m)$`);
+const TRAILING_APOSTROPHE_RE = new RegExp(`[${LETTERS}0-9]'$`);
 // 's を外すと意味が変わる、それ自体が見出し語の語。
 const KEEP_WHOLE = new Set(["let's"]);
 
@@ -74,7 +78,7 @@ export function dictionaryHeadword(selection: string): string {
   const m = CLITIC_RE.exec(w);
   if (m) return m[1];
   // 複数形の所有格（boys'）。単数に戻すかは別の話なので、アポストロフィだけ外す。
-  return /[a-z0-9]'$/.test(w) ? w.slice(0, -1) : w;
+  return TRAILING_APOSTROPHE_RE.test(w) ? w.slice(0, -1) : w;
 }
 
 /** 正規化後に内部空白が無く、空でなければ「単語」とみなす。 */
@@ -166,13 +170,13 @@ function isSpellingVariant(a: string, b: string): boolean {
 
 /**
  * Cambridge の転送先の見出し語が、引いた語と同じ語とみなせるか。
- * 同じ語・規則変化の原形（cats → cat）・綴り違い（realise → realize）なら true。
+ * 同じ語・規則変化の原形（cats → cat）・綴り違い（realise → realize）・アクセントの有無だけの違い（naïve → naive）なら true。
  * Cambridge は strips を median（median strip の見出し）へ転送するなど、別の語へ飛ばすことがあるため、
  * それ以外の転送先は使わない。
  */
 export function isRelatedHeadword(word: string, target: string): boolean {
-  const w = word.toLowerCase();
-  const t = target.toLowerCase();
+  const w = stripAccents(word.toLowerCase());
+  const t = stripAccents(target.toLowerCase());
   if (w === t || isSpellingVariant(w, t)) return true;
   return inflectionBaseCandidates(w).some((base) => base === t || isSpellingVariant(base, t));
 }
