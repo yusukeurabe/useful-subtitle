@@ -41,9 +41,14 @@ async function nextBuildNumber() {
 async function writeManifest() {
   const manifest = JSON.parse(await readFile(resolve(root, 'manifest.json'), 'utf8'));
   const build = await nextBuildNumber();
+  const now = new Date();
+  const two = (n) => String(n).padStart(2, '0');
+  const stamp = `${two(now.getMonth() + 1)}/${two(now.getDate())} ${two(now.getHours())}:${two(now.getMinutes())}`;
+  // chrome://extensions に表示される名前。いつのビルドが読み込まれたかを見分けられるようにする。
+  manifest.version_name = `${manifest.version} (build ${stamp})`;
   manifest.version = `${manifest.version}.${build}`;
   await writeFile(resolve(outdir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
-  console.log(`[useful-subtitle] version ${manifest.version}`);
+  console.log(`[useful-subtitle] version ${manifest.version} / ${manifest.version_name}`);
 }
 
 /** 成功したビルド（watch の再ビルドも含む）のたびに manifest を書き直す。 */
