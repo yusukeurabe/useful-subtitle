@@ -1,4 +1,5 @@
 import type { DefinitionGroup, GrammarCodes } from './dictionary';
+import { readPosLine } from './explanation';
 
 /** AI に渡す定義の候補（番号付き）。 */
 export interface NumberedDefinition {
@@ -30,9 +31,42 @@ function toNumber(digits: string): number {
   return Number(digits.replace(/[０-９]/g, (d) => String.fromCharCode(d.charCodeAt(0) - 0xfee0)));
 }
 
+/** Cambridge の品詞名（最後の語）→ 品詞コードの種類。ここに無い品詞（number・prefix など）は照合しない。 */
+const POS_KIND: Record<string, string> = {
+  noun: 'n',
+  verb: 'v',
+  adjective: 'adj',
+  adverb: 'adv',
+  pronoun: 'pron',
+  preposition: 'prep',
+  conjunction: 'conj',
+  determiner: 'det',
+  predeterminer: 'det',
+  exclamation: 'int',
+  interjection: 'int',
+};
+
+/**
+ * 品詞行の品詞と候補の品詞が食い違うか。AI は「品詞の合わない候補は選ばない」と指示しても、
+ * 訳語に引っ張られて別の品詞の番号を書く（bust の動詞「失敗する」に名詞の "a failure"）。
+ * どちらかの品詞が分からないときは食い違いとみなさない。
+ */
+function isPosMismatch(head: string, candidatePos: string): boolean {
+  const linePos = readPosLine(head)?.pos;
+  if (!linePos) return false;
+  const lineKind = linePos.replace(/\[.*$|\.$/, '').toLowerCase();
+  // "verb (soil)" は原形の注記を外し、"modal verb"・"plural noun" は最後の語で見る。
+  const kinds = candidatePos
+    .replace(/\s*\(.*\)$/, '')
+    .split(/\s*,\s*/)
+    .map((p) => POS_KIND[p.trim().split(/\s+/).pop()?.toLowerCase() ?? '']);
+  return kinds.every((k) => k !== undefined && k !== lineKind);
+}
+
 /**
  * AI の応答の「訳 | [番号]」を「訳 | Cambridge の原文」に置き換える。
  * 存在しない番号なら、番号の後ろに書き足された文があればそれを、無ければ英語の部分ごと取り除く。
+ * 番号の候補が品詞行と違う品詞なら、間違った定義を見せないよう英語の部分ごと取り除く。
  * 縦棒の後ろが番号で始まらない行（AI 自身の定義・説明の行）は変えない。
  */
 export function resolveDefinitionRefs(raw: string, candidates: NumberedDefinition[]): string {
@@ -44,6 +78,7 @@ export function resolveDefinitionRefs(raw: string, candidates: NumberedDefinitio
       if (!m || m.index === undefined) return line;
       const head = line.slice(0, m.index);
       const found = candidates.find((c) => c.n === toNumber(m[1]));
+      if (found && isPosMismatch(head, found.pos)) return head;
       if (found) return `${head} | ${found.text}`;
       const rest = m[2].trim();
       return rest ? `${head} | ${rest}` : head;

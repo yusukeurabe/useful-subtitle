@@ -72,6 +72,32 @@ describe('resolveDefinitionRefs', () => {
     expect(resolveDefinitionRefs(raw, candidates)).toBe(raw);
   });
 
+  it('品詞の違う候補の番号なら、その定義を付けない（bust の動詞に名詞の a failure が付いた）', () => {
+    const bust = numberDefinitions([
+      { pos: 'noun', defs: ['a failure'] },
+      { pos: 'verb', defs: ['to break something'] },
+    ]);
+    expect(resolveDefinitionRefs('V[T]: 失敗する・破産する・壊す | [1]\nN[C]: 失敗 | [1]\n説明: x', bust)).toBe(
+      'V[T]: 失敗する・破産する・壊す\nN[C]: 失敗 | a failure\n説明: x',
+    );
+    // 番号の後ろに書き足された文も、違う品詞の定義の写しなので使わない。
+    expect(resolveDefinitionRefs('動詞: 失敗する | [1] a failure', bust)).toBe('動詞: 失敗する');
+    expect(resolveDefinitionRefs('V[T]: 壊す | [2]', bust)).toBe('V[T]: 壊す | to break something');
+  });
+
+  it('原形を添えた品詞・複数の品詞・細かい品詞名も、同じ品詞とみなす', () => {
+    const c = numberDefinitions([
+      { pos: 'verb (soil)', defs: ['to make something dirty'] },
+      { pos: 'adverb, adjective', defs: ['in or to this place'] },
+      { pos: 'modal verb', defs: ['used to express possibility'] },
+      { pos: 'plural noun', defs: ['things'] },
+      { pos: 'exclamation', defs: ['used to express surprise'] },
+      { pos: 'number', defs: ['the number 2'] },
+    ]);
+    const refs = ['V[T]: 汚す | [1]', 'Adj.: ここの | [2]', 'Adv.: ここに | [2]', 'V: かもしれない | [3]', 'N[C]: 物 | [4]', 'Int.: わあ | [5]', 'Det.: 2つの | [6]'];
+    for (const line of refs) expect(resolveDefinitionRefs(line, c)).toMatch(/ \| [a-z]/);
+  });
+
   it('候補が無ければ何もしない', () => {
     expect(resolveDefinitionRefs('Adj.: 増分の | [2]', [])).toBe('Adj.: 増分の | [2]');
   });

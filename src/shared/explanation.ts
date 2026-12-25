@@ -154,7 +154,7 @@ function dropMetaSentences(text: string): string {
  * 1 行を「品詞コード + 訳 (+ 英語の定義)」として読む。読めなければ null。
  * 行頭がラベルの通常の形に加え、考えた過程の後ろに品詞コードが続く行も、品詞コード以降だけを読む。
  */
-function readPosLine(line: string): WordSense | null {
+export function readPosLine(line: string): WordSense | null {
   const m = line.match(LABELED_LINE);
   if (m) {
     const pos = toPosCode(cleanLabel(m[1]));

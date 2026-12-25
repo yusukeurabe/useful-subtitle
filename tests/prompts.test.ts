@@ -77,6 +77,7 @@ describe('buildExplanationPrompt の定義の候補', () => {
   it('番号は1行に1つだけ・説明行で番号に触れない・合う候補が無ければ平易な英語で20語以内と指示する', () => {
     const { system } = buildExplanationPrompt('incremental', 'a', 'ja', undefined, ['adjective'], candidates);
     expect(system).toContain('番号は1つだけ');
+    expect(system).toContain('動詞の行に名詞の定義の番号を書かない');
     expect(system).toContain('説明行では候補の番号に触れない');
     expect(system).toContain('平易な英語・20語以内');
     expect(system).not.toContain('増分の・追加の | [2]');
