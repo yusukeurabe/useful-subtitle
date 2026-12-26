@@ -6,6 +6,10 @@ import { createWordInfoFetcher } from './wordInfo';
 import { createOffscreenAudioPlayer } from './offscreenAudio';
 import { createNativeClient } from './nativeClient';
 import { createRequestBoundary } from './requestBoundary';
+import { startSelfUpdate } from './selfUpdate';
+
+/** ストア提出用のビルドか（build.mjs が埋め込む）。 */
+declare const __STORE_BUILD__: boolean;
 
 /** 単語の IPA＋音源 URL（Cambridge 一次・dictionaryapi.dev 予備、結果はメモリに保持）。 */
 const getWordInfo = createWordInfoFetcher((url) => fetch(url));
@@ -68,6 +72,8 @@ chrome.runtime.onInstalled.addListener(({ reason }) => {
     if (!s.dataConsent) await chrome.runtime.openOptionsPage();
   }).catch(() => {});
 });
+
+if (!__STORE_BUILD__) startSelfUpdate();
 
 // ツールバーアイコンのクリックで設定画面を開く。
 chrome.action.onClicked.addListener(() => {
