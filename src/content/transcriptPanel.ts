@@ -183,12 +183,15 @@ const STYLES = `
 .host {
   position: fixed; top: calc(var(--us-top-offset, 0px) + 12px); right: 12px; width: 320px;
   height: calc(100% - var(--us-top-offset, 0px) - 24px);
-  z-index: 2147483000; pointer-events: auto;
+  /* 下端にジャンプボタンの場所を常に空けておく（ボタンの出入りでリストの高さが変わらないように）。
+     ボタンが無い間、その空きが裏のページのクリックを塞がないよう、操作はカードとボタンだけで受ける。 */
+  --us-jump-height: 40px;
+  z-index: 2147483000; pointer-events: none;
   font-family: -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif;
 }
 .panel {
-  position: relative;
-  display: flex; flex-direction: column; height: 100%;
+  position: relative; box-sizing: border-box; pointer-events: auto;
+  display: flex; flex-direction: column; height: calc(100% - var(--us-jump-height));
   /* 画面端に貼り付けた板ではなく、角丸の浮きカードにする。YouTube は地を透かさない。 */
   border-radius: 14px; overflow: hidden;
   background: rgb(22, 24, 29); color: #f3f3f3;
@@ -256,18 +259,20 @@ const STYLES = `
   border-color: transparent transparent transparent #cfe2ff;
 }
 .row.active .en { color: #fff; }
-/* 再生中の行が画面外にあるとき、リスト下部に出すジャンプボタン。 */
+/* 再生中の行が画面外にあるとき、カードの直下にくっつけて出すジャンプボタン。字幕の行には重ねない。 */
 .jump {
-  position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%);
-  display: none; align-items: center; gap: 4px;
-  padding: 7px 14px; border: 1px solid #8ab4ff; border-radius: 999px;
-  background: #2f6fd6; color: #fff; cursor: pointer;
-  font: inherit; font-size: 12px; font-weight: 700; line-height: 1.2; white-space: nowrap;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5); z-index: 1;
+  position: relative; box-sizing: border-box; width: 100%; height: var(--us-jump-height);
+  display: none; align-items: center; justify-content: center;
+  padding: 0 14px; border: 1px solid #8ab4ff; border-radius: 0 0 14px 14px;
+  background: #2f6fd6; color: #fff; cursor: pointer; pointer-events: auto;
+  font: inherit; font-size: 13px; font-weight: 700; line-height: 1.2; white-space: nowrap;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
 }
+/* ボタンが出ている間は、カードの下の角を落として1枚につなげる。 */
+.panel:has(+ .jump.show) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 .jump.show { display: inline-flex; }
 .jump:hover { background: #3d80ea; }
-.jump:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.jump:focus-visible { outline: 2px solid #fff; outline-offset: -4px; }
 .row .en { font-size: 13px; line-height: 1.4; }
 .row .ja { font-size: 12px; line-height: 1.4; color: #ffe08a; margin-top: 2px; }
 .row .en .word { border-radius: 3px; padding: 0 1px; transition: background 0.1s; }
@@ -302,7 +307,7 @@ const STYLES = `
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
   transition: background 0.2s;
 }
-:host([data-site="prime"]) .panel:hover { background: rgba(15, 17, 22, 0.86); }
+:host([data-site="prime"]) .host:hover .panel { background: rgba(15, 17, 22, 0.86); }
 :host([data-site="prime"]) .reopen {
   top: calc(var(--us-top-offset, 0px) + 8px); right: 16px;
   background: rgba(15, 17, 22, 0.6); backdrop-filter: blur(12px);
@@ -403,8 +408,9 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
   // 再生中は履歴が自動で流れて読みにくく、止まったカーソルの下を行が通り過ぎもするので、
   // パネルに乗せている間は止める。単語ポップアップはパネルの外（左側）に開くため、
   // 開いている間はパネルを出てもホバー継続とし、ポップアップが閉じた時点で終了を通知する。
+  // カード直下のジャンプボタンへ移る間に再生が始まらないよう、両方を含む外枠で判定する。
   let inPanel = false;
-  panel.addEventListener('mouseenter', () => {
+  panelHost.addEventListener('mouseenter', () => {
     inPanel = true;
     cb.onHoverStart?.();
   });
@@ -415,7 +421,7 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
     inPanel = false;
     if (!hoverPopup) cb.onHoverEnd?.({ resume: true });
   };
-  panel.addEventListener('mouseleave', leavePanel);
+  panelHost.addEventListener('mouseleave', leavePanel);
   const header = document.createElement('div');
   header.className = 'header';
   const title = document.createElement('span');
@@ -473,8 +479,8 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
   jumpButton.type = 'button';
   jumpButton.className = 'jump';
   jumpButton.title = 'Jump to the subtitle now playing';
-  panel.append(header, searchBar, list, jumpButton);
-  panelHost.appendChild(panel);
+  panel.append(header, searchBar, list);
+  panelHost.append(panel, jumpButton);
   shadow.appendChild(panelHost);
 
   // 閉じている間の再表示ボタン。裏の要素を塞がないよう小さな正方形にし、
