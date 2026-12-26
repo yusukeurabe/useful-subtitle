@@ -657,10 +657,9 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
 
   // --- ホバーで単語＋文の意味を 2 段で表示するポップアップ ---
   // 上段＝単語の意味（onExplainWord）、下段＝その単語を含む字幕一文の意味（onExplain）。
-  const DWELL_MS = 500; // 何ms乗せ続けたら出すか（初回）
-  // ポップアップ表示中に別単語へ切り替えるまでの待ち。ポップアップへカーソルを運ぶ途中で
-  // 単語を「通過しただけ」で切り替わらないよう、この間その単語に留まったときだけ切り替える。
-  const SWITCH_MS = 300;
+  // 何ms乗せ続けたら出すか。初回の単語・別の単語への切り替え・行の単語以外の場所で共通。
+  // 通りがかりの表示や、ポップアップへカーソルを運ぶ途中の切り替わりを防ぐ。
+  const DWELL_MS = 1000;
   const CLOSE_GRACE_MS = 200; // 離れてから閉じるまでの猶予
   let hoverPopup: HTMLDivElement | null = null;
   let hoverRow: HTMLElement | null = null;
@@ -1065,8 +1064,7 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
 
   // --- 行の「単語以外の場所」へのホバーで、和訳＋解説を英文の下に差し込む ---
   // 単語の上は従来どおり単語ポップアップ。ここでは行の余白・語間・短い行の右側の空きなど
-  // 単語以外に ROW_DWELL_MS 留まったときだけ発火し、出した表示は行から離れても残す。
-  const ROW_DWELL_MS = 1000; // 単語ポップアップ（500ms）より長く待ち、通りがかりで出ないようにする
+  // 単語以外に DWELL_MS 留まったときだけ発火し、出した表示は行から離れても残す。
   let rowDwellRow: HTMLDivElement | null = null;
   let rowDwellTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -1217,7 +1215,7 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
         rowDwellTimer = undefined;
         const item = entriesById.get(entry.id);
         if (item) openRowMeaning(item);
-      }, ROW_DWELL_MS);
+      }, DWELL_MS);
     });
     const en = document.createElement('div');
     en.className = 'en';
@@ -1247,7 +1245,7 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
   function renderWords(entry: TranscriptEntry, row: HTMLDivElement, en: HTMLDivElement): void {
     en.replaceChildren();
     // 単語ごとに span を起こし、その単語のホバーで意味取得を発火する（Language Reactor 風）。
-    // 初回は DWELL_MS、ポップアップ表示中の別単語への切替は SWITCH_MS だけ留まったら発火する。
+    // DWELL_MS だけ留まったら発火する（ポップアップ表示中の別単語への切替も同じ）。
     // 単語から出たら予約を取り消すので、カーソルが通過しただけの単語では切り替わらない。
     for (const tok of tokenizeLine(entry.english)) {
       if (!tok.isWord) {
@@ -1262,10 +1260,7 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
         clearClose();
         clearDwell();
         dwellRow = row;
-        dwellTimer = setTimeout(
-          () => openHoverPopup(row, wspan, tok.text, entry),
-          hoverPopup ? SWITCH_MS : DWELL_MS,
-        );
+        dwellTimer = setTimeout(() => openHoverPopup(row, wspan, tok.text, entry), DWELL_MS);
       });
       wspan.addEventListener('mouseleave', clearDwell);
       wspan.addEventListener('click', (e) => {
