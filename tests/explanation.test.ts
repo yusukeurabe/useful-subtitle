@@ -2,6 +2,17 @@ import { describe, it, expect } from 'vitest';
 import { parseExplanation, parseSentenceMeaning, stripVerbBaseLine } from '../src/shared/explanation';
 
 describe('parseExplanation', () => {
+  it('保存済みの応答の英語の定義に混ざった作業メモを出さない', () => {
+    const def = (d: string) => parseExplanation(`V[T]: 辱める | ${d}\n説明: x`).senses[0].definition;
+    const text = 'to make people stop respecting you or your family, team, etc. by doing something very bad';
+    expect(def(`Cambridge候補[3]を用いる: ${text}`)).toBe(text);
+    expect(def(`合う候補なし: ${text}`)).toBe(text);
+    expect(def(`${text}（候補から）`)).toBe(text);
+    expect(def('Cambridge候補を用いる')).toBeUndefined();
+    expect(def('(of a person) to act badly')).toBe('(of a person) to act badly');
+    expect(def('shame')).toBe('shame');
+  });
+
   it('「原形: soil」の行を読み取り、品詞行・説明からは除く', () => {
     const r = parseExplanation('原形: soil\nV[T]: 汚す | to make something dirty\n説明: soil の過去形。');
     expect(r.verbBase).toBe('soil');

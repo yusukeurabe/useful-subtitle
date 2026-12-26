@@ -98,6 +98,27 @@ describe('resolveDefinitionRefs', () => {
     for (const line of refs) expect(resolveDefinitionRefs(line, c)).toMatch(/ \| [a-z]/);
   });
 
+  it('番号の前に作業メモが付いていても原文だけにする（disgrace で「Cambridge候補[3]を用いる:」が出た）', () => {
+    const c = numberDefinitions([
+      { pos: 'noun', defs: ['embarrassment and loss of respect'] },
+      { pos: 'verb', defs: ['to make people stop respecting you'] },
+    ]);
+    const expected = 'V[T]: 辱める | to make people stop respecting you';
+    for (const note of [
+      'Cambridge候補[2]を用いる: to make people stop respecting you',
+      'Cambridge候補[2]を用いる',
+      '候補2を使用: to make people stop',
+      'Using Cambridge candidate [2]: to make people stop',
+      'to make people stop (候補［２］)',
+    ]) {
+      expect(resolveDefinitionRefs(`V[T]: 辱める | ${note}`, c)).toBe(expected);
+    }
+    expect(resolveDefinitionRefs('V[T]: 辱める | 候補[1]を用いる: embarrassment', c)).toBe('V[T]: 辱める');
+    expect(resolveDefinitionRefs('V[T]: 辱める | 候補[1]は合わないため: to bring shame on', c)).toBe('V[T]: 辱める | to bring shame on');
+    const expl = '説明: a | 候補[2]の話';
+    expect(resolveDefinitionRefs(expl, c)).toBe(expl);
+  });
+
   it('候補が無ければ何もしない', () => {
     expect(resolveDefinitionRefs('Adj.: 増分の | [2]', [])).toBe('Adj.: 増分の | [2]');
   });
