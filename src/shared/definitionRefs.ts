@@ -1,5 +1,5 @@
 import type { DefinitionGroup, GrammarCodes } from './dictionary';
-import { readPosLine } from './explanation';
+import { cleanDefinition, DEFINITION_NUMBER, readPosLine } from './explanation';
 
 /** AI に渡す定義の候補（番号付き）。 */
 export interface NumberedDefinition {
@@ -64,18 +64,39 @@ function isPosMismatch(head: string, candidatePos: string): boolean {
 }
 
 /**
+ * 「訳 | Cambridge候補[3]を用いる: …」のように、番号の前に作業メモが付いた行を整える。
+ * 番号の候補の原文に置き換え、「候補[3]は合わない」のように使わないと書いた番号なら後ろの英語だけを残す。
+ */
+function resolveNotedRef(line: string, candidates: NumberedDefinition[]): string {
+  const bar = line.match(/^(.*?)\s*[|｜]\s*(.*)$/);
+  const ref = bar?.[2].match(DEFINITION_NUMBER);
+  if (!bar || !ref) return line;
+  const head = bar[1];
+  const found = candidates.find((c) => c.n === toNumber(ref[1] ?? ref[2]));
+  const rejected = /ない|なし|無し|せず|違/.test(bar[2]);
+  if (found && !rejected) return isPosMismatch(head, found.pos) ? head : `${head} | ${found.text}`;
+  const rest = cleanDefinition(bar[2]);
+  return rest ? `${head} | ${rest}` : head;
+}
+
+/**
  * AI の応答の「訳 | [番号]」を「訳 | Cambridge の原文」に置き換える。
  * 存在しない番号なら、番号の後ろに書き足された文があればそれを、無ければ英語の部分ごと取り除く。
  * 番号の候補が品詞行と違う品詞なら、間違った定義を見せないよう英語の部分ごと取り除く。
- * 縦棒の後ろが番号で始まらない行（AI 自身の定義・説明の行）は変えない。
+ * 番号の前に作業メモが付いた行も同じように整える。番号の無い行（AI 自身の定義）と説明行以降は変えない。
  */
 export function resolveDefinitionRefs(raw: string, candidates: NumberedDefinition[]): string {
   if (candidates.length === 0) return raw;
+  let inExplanation = false;
   return raw
     .split(/\r?\n/)
     .map((line) => {
+      if (inExplanation || /^\s*説明\s*[:：]/.test(line)) {
+        inExplanation = true;
+        return line;
+      }
       const m = line.match(DEFINITION_REF);
-      if (!m || m.index === undefined) return line;
+      if (!m || m.index === undefined) return resolveNotedRef(line, candidates);
       const head = line.slice(0, m.index);
       const found = candidates.find((c) => c.n === toNumber(m[1]));
       if (found && isPosMismatch(head, found.pos)) return head;

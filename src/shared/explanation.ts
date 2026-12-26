@@ -185,6 +185,32 @@ function normalizeGloss(raw: string): string {
     .join('・');
 }
 
+/** 定義の候補の番号（"[3]"・"［３］"・"候補3"）。 */
+export const DEFINITION_NUMBER = /[[［]\s*([0-9０-９]+)\s*[\]］]|候補\s*([0-9０-９]+)/;
+/** 日本語の文字と全角の記号の連なり。 */
+const JAPANESE_RUN = /[\u3000-\u30ff\u3400-\u9fff\uff00-\uffef]+/;
+
+/**
+ * 英語の定義から、AI が書き足した作業メモを取り除く
+ * （disgrace で「Cambridge候補[3]を用いる: to make people stop …」と出た）。
+ * 番号があればその後ろだけを、日本語が混ざっていれば最も長い英語の部分だけを使う。
+ * 英語の定義が残らなければ ''。保存済みの応答にも効くよう、表示のための読み取りで使う。
+ */
+export function cleanDefinition(raw: string): string {
+  const ref = raw.match(DEFINITION_NUMBER);
+  let text = ref ? raw.slice(ref.index! + ref[0].length) : raw;
+  if (JAPANESE_RUN.test(text)) {
+    text = text
+      .replace(/[(（][^()（）]*[)）]/g, (paren) => (JAPANESE_RUN.test(paren.slice(1, -1)) ? '' : paren))
+      .split(JAPANESE_RUN)
+      .map((part) => part.trim())
+      .reduce((longest, part) => (part.length > longest.length ? part : longest), '');
+    // 「Cambridge」のような1語の切れ端は定義ではない。
+    if (!/[A-Za-z]\S*\s+\S*[A-Za-z]/.test(text)) return '';
+  }
+  return (text === raw ? text : text.replace(/^[\s:;,.)\]>=–—-]+/, '')).trim();
+}
+
 /**
  * 「日本語訳 | English definition」を分ける。英語側は "/" を含みうるので、
  * 訳語の正規化（normalizeGloss）は日本語側だけにかける。定義が無ければ definition は付けない。
@@ -192,7 +218,7 @@ function normalizeGloss(raw: string): string {
 function splitGlossAndDefinition(raw: string): { gloss: string; definition?: string } {
   const [ja, ...rest] = raw.split(/\s*[|｜]\s*/);
   const gloss = normalizeGloss(ja);
-  const definition = rest.join(' ').trim();
+  const definition = cleanDefinition(rest.join(' ').trim());
   return definition ? { gloss, definition } : { gloss };
 }
 
