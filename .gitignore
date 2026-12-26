@@ -1,6 +1,7 @@
 node_modules/
 dist/
 dist-store/
+dist*.next/
 useful-subtitle-*.zip
 .build-number
 *.log

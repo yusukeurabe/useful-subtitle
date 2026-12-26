@@ -1,16 +1,17 @@
 import * as esbuild from 'esbuild';
-import { cp, mkdir, rm, copyFile, readFile, writeFile } from 'node:fs/promises';
+import { cp, mkdir, rename, rm, copyFile, readFile, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = dirname(fileURLToPath(import.meta.url));
+const watch = process.argv.includes('--watch');
 /** Chrome ウェブストア提出用。通し番号・ビルド時刻・ソースマップを付けず、zip まで作る。 */
 const store = process.argv.includes('--store');
-const outdir = resolve(root, store ? 'dist-store' : 'dist');
-const watch = process.argv.includes('--watch');
-
+const finalDir = resolve(root, store ? 'dist-store' : 'dist');
+/** 完成してから本来の場所へ入れ替える。失敗しても、Chrome が読んでいる動く版を壊さない。 */
+const outdir = watch ? finalDir : `${finalDir}.next`;
 /** esbuild entry points → dist/content.js, dist/background.js, dist/options.js */
 const entryPoints = {
   content: resolve(root, 'src/content/index.ts'),
@@ -44,6 +45,8 @@ async function nextBuildNumber() {
 async function writeManifest() {
   const manifest = JSON.parse(await readFile(resolve(root, 'manifest.json'), 'utf8'));
   if (store) {
+    // 自分で読み込み直すのはフォルダから読み込んだ版だけ。ストア版は Chrome が更新する。
+    manifest.permissions = manifest.permissions.filter((p) => p !== 'alarms');
     await writeFile(resolve(outdir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
     return;
   }
@@ -90,6 +93,8 @@ const buildOptions = {
   format: 'iife',
   target: 'chrome114',
   sourcemap: !store,
+  define: { __STORE_BUILD__: String(store) },
+  minifySyntax: store,
   logLevel: 'info',
   plugins: [stampVersionPlugin],
 };
@@ -105,13 +110,15 @@ if (watch) {
 } else {
   await esbuild.build(buildOptions);
   await copyStatic();
-  console.log('[useful-subtitle] build complete →', outdir);
+  await rm(finalDir, { recursive: true, force: true });
+  await rename(outdir, finalDir);
+  console.log('[useful-subtitle] build complete →', finalDir);
   if (store) {
-    const { version } = JSON.parse(await readFile(resolve(outdir, 'manifest.json'), 'utf8'));
+    const { version } = JSON.parse(await readFile(resolve(finalDir, 'manifest.json'), 'utf8'));
     const zip = resolve(root, `useful-subtitle-${version}.zip`);
     await rm(zip, { force: true });
     // manifest.json が zip の直下に来るよう、フォルダの中から固める。
-    execFileSync('zip', ['-qrX', zip, '.', '-x', '.*'], { cwd: outdir, stdio: 'inherit' });
+    execFileSync('zip', ['-qrX', zip, '.', '-x', '.*'], { cwd: finalDir, stdio: 'inherit' });
     console.log('[useful-subtitle] store package →', zip);
   }
 }

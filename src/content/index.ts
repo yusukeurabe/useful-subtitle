@@ -15,6 +15,7 @@ import { createCaptionTimeline } from './captionContext';
 import { createLineStartTracker } from './lineStart';
 import { extractContentId, createTitleSwitchDetector } from './contentIdentity';
 import { sendRequest } from '../shared/messages';
+import { answerPresence } from '../shared/presence';
 import { parseExplanation, parseSentenceMeaning } from '../shared/explanation';
 import type { ErrorResponse } from '../shared/types';
 
@@ -369,4 +370,5 @@ async function main(): Promise<void> {
   console.info('[Useful Subtitle] active on', location.hostname);
 }
 
+answerPresence();
 void main();

@@ -1,5 +1,7 @@
 import { getSettings, saveSettings } from '../shared/settings';
 import { sendRequest } from '../shared/messages';
+import { findNewBuild } from '../shared/diskVersion';
+import { answerPresence } from '../shared/presence';
 import type { AiProvider, ExplanationLanguage } from '../shared/types';
 
 function el<T extends HTMLElement>(id: string): T {
@@ -129,4 +131,15 @@ export async function init(): Promise<void> {
   });
 }
 
+/** 新しいビルドが切り替え待ちなら、すぐ切り替えるボタンを出す。 */
+async function showUpdate(): Promise<void> {
+  el<HTMLElement>('updateArea').hidden = (await findNewBuild()) === null;
+}
+el<HTMLButtonElement>('updateNow').addEventListener('click', () => chrome.runtime.reload());
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) void showUpdate();
+});
+void showUpdate();
+
+answerPresence();
 void init().catch((e) => console.error('[Useful Subtitle] options init failed', e));
