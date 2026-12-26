@@ -102,14 +102,23 @@ function isWordExplanationFormatted(raw: string): boolean {
 
 /**
  * content script からのリクエストを処理して応答を返す。
- * APIキー確認 → （翻訳/解説は）キャッシュ確認 → AI 呼び出し → キャッシュ保存。
+ * 送信の同意確認 → APIキー確認 → （翻訳/解説は）キャッシュ確認 → AI 呼び出し → キャッシュ保存。
  */
 export async function handleRequest(
   req: RequestMessage,
   deps: HandlerDeps,
   context: { tabId?: number; isCurrent?: () => boolean; canDispatchSubscription?: () => boolean } = {},
 ): Promise<ResponseMessage | WordInfoResponse | AudioResponse> {
-  // 辞書情報・音声再生は APIキー不要。最初に分岐する。
+  // 同意前は、AI だけでなく辞書・発音音声のサービスにも何も送らない（Chrome ウェブストアの規約）。
+  if (req.type === 'lookupWord' || req.type === 'playAudio') {
+    const consented = await deps.getSettings().then((s) => s.dataConsent, () => false);
+    if (!consented) {
+      return req.type === 'lookupWord'
+        ? { ok: true, kind: 'word', ipa: null, audioUrl: null }
+        : { ok: true, kind: 'audio', played: false };
+    }
+  }
+  // 辞書情報・音声再生は APIキー不要。先に分岐する。
   if (req.type === 'lookupWord') {
     if (!isSingleWord(req.text)) {
       return { ok: true, kind: 'word', ipa: null, audioUrl: null };
@@ -139,6 +148,9 @@ export async function handleRequest(
     };
     const settings = await deps.getSettings();
     ensureCurrent();
+    if (!settings.dataConsent) {
+      throw new AiError('NO_CONSENT', '設定画面で「データの送信」に同意すると使えます。拡張機能のアイコンを押すと設定画面が開きます。');
+    }
     if (req.type === 'translateLine' && !settings.dualSubtitle) {
       throw new AiError('CANCELED', '設定で AI の処理が無効になっています。');
     }

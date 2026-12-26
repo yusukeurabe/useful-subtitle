@@ -1,12 +1,13 @@
 {
   "name": "useful-subtitle",
-  "version": "0.24.4",
+  "version": "0.25.0",
   "private": true,
   "license": "MIT",
   "type": "module",
   "description": "Amazon Prime Video・YouTube 用の英語学習字幕拡張。字幕の単語・フレーズ・イディオムをクリックすると Claude が日本語で解説する Chrome 拡張機能（自分専用）。",
   "scripts": {
     "build": "node build.mjs",
+    "build:store": "node build.mjs --store",
     "dev": "node build.mjs --watch",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

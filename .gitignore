@@ -1,5 +1,7 @@
 node_modules/
 dist/
+dist-store/
+useful-subtitle-*.zip
 .build-number
 *.log
 .DS_Store

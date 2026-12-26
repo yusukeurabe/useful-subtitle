@@ -6,6 +6,8 @@ export type AiProvider = 'anthropic' | 'claude-subscription';
 
 /** ユーザー設定（chrome.storage.local に保存）。 */
 export interface Settings {
+  /** 字幕・語句を外部サービスへ送ることに、設定画面で同意したか。同意するまで外部へ何も送らない。 */
+  dataConsent: boolean;
   apiKey: string;
   provider: AiProvider;
   model: string;
@@ -76,6 +78,7 @@ export type RequestMessage =
 
 /** service worker → content script のレスポンス。 */
 export type ErrorCode =
+  | 'NO_CONSENT'
   | 'NO_API_KEY'
   | 'AUTH'
   | 'RATE_LIMIT'
