@@ -337,6 +337,12 @@ describe('createTranscriptPanel — 再生中の行へ戻るジャンプボタ�
     expect(jump().classList.contains('show')).toBe(false);
   });
 
+  it('ボタンは字幕のカードの中ではなく、カードの直後（外側）に置く', () => {
+    panel = createTranscriptPanel({ onSeek: () => {} });
+    expect(jump().closest('.panel')).toBeNull();
+    expect(jump().previousElementSibling).toBe(shadow().querySelector('.panel'));
+  });
+
   it('再生中の行が上に外れていると ↑ を出す', () => {
     panel = createTranscriptPanel({ onSeek: () => {} });
     [10, 20, 30].forEach((t, i) => panel!.append({ id: i + 1, english: `line ${i + 1}`, videoTime: t }));
@@ -1639,7 +1645,8 @@ describe('createTranscriptPanel — 履歴パネルのホバーで一時停止�
     return document.getElementById(HOST_ID)!.shadowRoot!;
   }
   function panelEl(): HTMLDivElement {
-    return shadow().querySelector<HTMLDivElement>('.panel')!;
+    // ホバーの判定は、カードと直下のジャンプボタンを含む外枠が受ける。
+    return shadow().querySelector<HTMLDivElement>('.host')!;
   }
   function popup(): HTMLDivElement | null {
     return shadow().querySelector<HTMLDivElement>('.hover-popup');
