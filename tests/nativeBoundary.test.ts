@@ -2,8 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createNativeClient } from '../src/background/nativeClient';
 import { createRequestBoundary } from '../src/background/requestBoundary';
 import { makeCacheKey } from '../src/background/cache';
-import { DEFAULT_SETTINGS, getSettings, saveSettings } from '../src/shared/settings';
+import { DEFAULT_SETTINGS as INITIAL_SETTINGS, getSettings, saveSettings } from '../src/shared/settings';
 import type { HandlerDeps } from '../src/background/handler';
+
+/** 送信に同意済みの設定（同意前の動きは別に確かめる）。 */
+const DEFAULT_SETTINGS = { ...INITIAL_SETTINGS, dataConsent: true };
 
 const id = 'a'.repeat(32);
 const video = (tabId = 1): chrome.runtime.MessageSender => ({ id, frameId: 0, tab: { id: tabId } as chrome.tabs.Tab, url: 'https://www.youtube.com/watch?v=one' });
@@ -122,6 +125,7 @@ describe('boundary + handler + native scheduler', () => {
 
 
 describe('saved feature switches on subsequent requests', () => {
+  beforeEach(() => saveSettings({ dataConsent: true }));
   it.each(['anthropic', 'claude-subscription'] as const)('%s stops new translations after saving dualSubtitle=false and resumes when enabled', async provider => {
     await saveSettings({ provider, apiKey: 'saved', dualSubtitle: true });
     const getCached = vi.fn(async () => undefined);

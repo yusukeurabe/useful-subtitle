@@ -38,6 +38,7 @@ function renderUsage(provider: string): void {
 }
 
 export async function init(): Promise<void> {
+  const dataConsent = el<HTMLInputElement>('dataConsent');
   const provider = el<HTMLSelectElement>('provider');
   const apiArea = el<HTMLElement>('apiArea');
   const subscriptionArea = el<HTMLElement>('subscriptionArea');
@@ -62,6 +63,12 @@ export async function init(): Promise<void> {
   showProvider();
   el<HTMLElement>('extensionId').textContent = chrome.runtime.id;
   el<HTMLInputElement>('setupCommand').value = `npm run setup:native -- --browser brave --extension-id ${chrome.runtime.id}`;
+  const showConsent = (): void => {
+    el<HTMLElement>('consentArea').classList.toggle('needed', !dataConsent.checked);
+    el<HTMLElement>('consentNeeded').hidden = dataConsent.checked;
+  };
+  dataConsent.checked = s.dataConsent;
+  showConsent();
   apiKey.value = s.apiKey;
   model.value = s.model;
   lang.value = s.explanationLanguage;
@@ -78,6 +85,7 @@ export async function init(): Promise<void> {
 
   const persist = (): Promise<void> =>
     saveSettings({
+      dataConsent: dataConsent.checked,
       provider: provider.value as AiProvider,
       apiKey: apiKey.value.trim(),
       model: model.value.trim() || s.model,
@@ -90,11 +98,12 @@ export async function init(): Promise<void> {
     });
 
   for (const field of [
-    provider, apiKey, model, lang, dualSubtitle, autoPause, pauseOnHover,
+    dataConsent, provider, apiKey, model, lang, dualSubtitle, autoPause, pauseOnHover,
     truecaseSubtitle, showTranscriptPanel,
   ]) {
     field.addEventListener('change', () => {
       showProvider();
+      showConsent();
       void persist().then(() => setStatus('保存しました', 'ok'));
     });
   }
@@ -102,6 +111,10 @@ export async function init(): Promise<void> {
   testBtn.addEventListener('click', () => {
     void (async () => {
       await persist();
+      if (!dataConsent.checked) {
+        setStatus('先に「データの送信」に同意してください', 'err');
+        return;
+      }
       if (provider.value === 'anthropic' && !apiKey.value.trim()) {
         setStatus('APIキーを入力してください', 'err');
         return;

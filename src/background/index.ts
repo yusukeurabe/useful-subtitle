@@ -52,13 +52,21 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
   return true;
 });
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && ['provider', 'model', 'explanationLanguage', 'apiKey', 'dualSubtitle'].some(key => key in changes)) {
+  if (area === 'local' && ['dataConsent', 'provider', 'model', 'explanationLanguage', 'apiKey', 'dualSubtitle'].some(key => key in changes)) {
     boundary.settingsChanged();
   }
 });
 chrome.tabs.onRemoved.addListener(tabId => boundary.dropTab(tabId));
 chrome.tabs.onUpdated.addListener((tabId, change) => {
   if (change.status === 'loading' || change.url) boundary.dropTab(tabId);
+});
+
+// 入れた直後と更新後、まだ送信に同意していなければ設定画面を開いて説明を見せる。
+chrome.runtime.onInstalled.addListener(({ reason }) => {
+  if (reason !== 'install' && reason !== 'update') return;
+  void getSettings().then(async (s) => {
+    if (!s.dataConsent) await chrome.runtime.openOptionsPage();
+  }).catch(() => {});
 });
 
 // ツールバーアイコンのクリックで設定画面を開く。

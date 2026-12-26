@@ -1,8 +1,11 @@
 import { describe, it, expect, vi } from 'vitest';
 import { handleRequest, type HandlerDeps } from '../src/background/handler';
 import { AiError, callAnthropic, type AnthropicParams } from '../src/background/aiClient';
-import { DEFAULT_SETTINGS } from '../src/shared/settings';
+import { DEFAULT_SETTINGS as INITIAL_SETTINGS } from '../src/shared/settings';
 import type { WordInfo } from '../src/shared/dictionary';
+
+/** 送信に同意済みの設定（同意前の動きは別に確かめる）。 */
+const DEFAULT_SETTINGS = { ...INITIAL_SETTINGS, dataConsent: true };
 
 function deps(overrides: Partial<HandlerDeps> = {}): HandlerDeps {
   return {
@@ -509,4 +512,25 @@ it('does not cache an AI result after the context changes', async () => {
   const result = await handleRequest({ type: 'translateLine', text: 'hello' }, deps({ callAi: async () => { current = false; return 'stale'; }, setCached }), { isCurrent: () => current });
   expect(result).toMatchObject({ code: 'CANCELED' });
   expect(setCached).not.toHaveBeenCalled();
+});
+
+describe('データ送信の同意', () => {
+  it.each(['ping', 'login', 'translateLine', 'explainSentence', 'explainSelection', 'lookupWord', 'playAudio'] as const)(
+    '同意前は %s で外部へ何も送らない', async (type) => {
+      const spies = {
+        callAi: vi.fn(), callSubscription: vi.fn(), getWordInfo: vi.fn(),
+        playOffscreenAudio: vi.fn(), loginSubscription: vi.fn(),
+      };
+      for (const provider of ['anthropic', 'claude-subscription'] as const) {
+        const res = await handleRequest(
+          { type, text: 'Hi', selection: 'Hi', context: 'Hi', url: 'https://x/a.mp3' } as never,
+          deps({ getSettings: async () => ({ ...INITIAL_SETTINGS, apiKey: 'sk-ant', provider }), ...spies }),
+        );
+        if (type !== 'lookupWord' && type !== 'playAudio') expect(res).toMatchObject({ ok: false, code: 'NO_CONSENT' });
+      }
+      for (const spy of Object.values(spies)) expect(spy).not.toHaveBeenCalled();
+    });
+  it('初期設定は未同意', () => {
+    expect(INITIAL_SETTINGS.dataConsent).toBe(false);
+  });
 });

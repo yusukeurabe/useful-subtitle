@@ -89,6 +89,31 @@
         margin-left: auto;
         font-size: 0.85rem;
       }
+      .consent {
+        margin: 18px 0;
+        padding: 12px 16px;
+        border: 1px solid rgba(136, 136, 136, 0.5);
+        border-radius: 8px;
+      }
+      .consent.needed {
+        border: 2px solid #f59e0b;
+      }
+      .consent h2 {
+        font-size: 1rem;
+        margin: 0 0 4px;
+      }
+      .consent p,
+      .consent ul {
+        font-size: 0.9rem;
+        margin: 6px 0;
+      }
+      .consent ul {
+        padding-left: 1.4em;
+      }
+      .consent-needed {
+        color: #c62828;
+        font-weight: 700;
+      }
       .actions {
         margin-top: 24px;
         display: flex;
@@ -119,6 +144,22 @@
     <p class="lead">
       Prime Video・YouTube の字幕の単語・フレーズをクリックすると Claude が日本語で解説します。
     </p>
+
+    <section id="consentArea" class="consent" aria-labelledby="consentTitle">
+      <h2 id="consentTitle">データの送信</h2>
+      <p>翻訳・解説・発音のために、次の内容をこのブラウザから外部のサービスへ送ります。</p>
+      <ul>
+        <li><strong>Anthropic（Claude）</strong>: 再生中に表示された字幕、選んだ単語・語句、その前後の字幕。API 方式では API キーも認証のために送ります。サブスク方式では、この Mac の Claude Code を経由します。</li>
+        <li><strong>Cambridge Dictionary・dictionaryapi.dev</strong>: 発音や品詞を調べる単語。発音の音声は、これらと Google（gstatic.com）から読み込みます。</li>
+      </ul>
+      <p>「字幕一文の日本語訳も併記」が ON の間は、クリックしなくても表示された字幕を自動で送ります。開発者のサーバーには何も送りません。広告や販売にも使いません。設定・API キー・翻訳結果はこのブラウザ内に保存し、拡張機能を削除すると消えます。</p>
+      <p><a href="https://github.com/yusukeurabe/useful-subtitle/blob/main/PRIVACY.md" target="_blank" rel="noopener">プライバシーポリシー</a></p>
+      <div class="row">
+        <input id="dataConsent" type="checkbox" />
+        <label for="dataConsent">上の内容を読み、データの送信に同意します</label>
+      </div>
+      <p id="consentNeeded" class="consent-needed">同意するまで、翻訳・解説・発音の取得は動きません。チェックを外すと、いつでも送信を止められます。</p>
+    </section>
 
     <p class="hint">YouTube は通常の動画ページで英語字幕を ON にしてください。Language Reactor など他の字幕拡張は OFF を推奨します。自動字幕の更新中は翻訳が遅れることがあります。</p>
 

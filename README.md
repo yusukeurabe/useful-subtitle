@@ -29,7 +29,7 @@ npm run build      # esbuild → dist/
 
 1. Chrome の `chrome://extensions` → デベロッパーモード ON
 2. 「パッケージ化されていない拡張機能を読み込む」→ `dist/` を選択
-3. ツールバーのアイコンから設定を開き、接続方式を選択。API 方式は Anthropic API キー（<https://console.anthropic.com> で取得）を入力 →「接続テスト」。サブスク方式は以下の登録を行います。
+3. ツールバーのアイコンから設定を開き、「データの送信」の内容を読んで同意し、接続方式を選択（同意するまで外部へ何も送りません）。API 方式は Anthropic API キー（<https://console.anthropic.com> で取得）を入力 →「接続テスト」。サブスク方式は以下の登録を行います。
 
 ### 最新版への更新（Mac）
 
@@ -102,12 +102,14 @@ npm run setup:native -- --browser brave --extension-id EXTENSION_ID --uninstall
 npm test           # ユニットテスト（vitest）
 npm run typecheck  # tsc --noEmit
 npm run build      # esbuild → dist/
+npm run build:store # Chrome ウェブストア提出用の zip（docs/store/README.md）
 ```
 
 主要ロジック（プロンプト生成・設定・キャッシュ・API クライアント・メッセージ処理・字幕抽出・トークナイズ）は TDD で実装。DOM/UI 層は実機での動作確認を前提とする。
 
 ## 注意・既知の制約
 
+- 扱う情報と送り先は [プライバシーポリシー](./PRIVACY.md) を参照
 - YouTube はデスクトップ版 `www.youtube.com` / `youtube.com` の通常動画が対象です。ホームからのページ内遷移にも対応します。Shorts・埋め込み・モバイル版は対象外です。
 - 画面に現れた標準字幕だけを読みます。字幕のない動画、未再生部分の先読み、音声認識には対応しません。
 - YouTube の広告中は取得・翻訳送信・履歴記録を止めます。同じ動画の広告や尺の変化では履歴を消さず、別の動画 ID へ移ると履歴をリセットします。

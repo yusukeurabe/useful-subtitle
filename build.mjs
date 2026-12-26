@@ -1,11 +1,14 @@
 import * as esbuild from 'esbuild';
 import { cp, mkdir, rm, copyFile, readFile, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = dirname(fileURLToPath(import.meta.url));
-const outdir = resolve(root, 'dist');
+/** Chrome ウェブストア提出用。通し番号・ビルド時刻・ソースマップを付けず、zip まで作る。 */
+const store = process.argv.includes('--store');
+const outdir = resolve(root, store ? 'dist-store' : 'dist');
 const watch = process.argv.includes('--watch');
 
 /** esbuild entry points → dist/content.js, dist/background.js, dist/options.js */
@@ -40,6 +43,10 @@ async function nextBuildNumber() {
  */
 async function writeManifest() {
   const manifest = JSON.parse(await readFile(resolve(root, 'manifest.json'), 'utf8'));
+  if (store) {
+    await writeFile(resolve(outdir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+    return;
+  }
   const build = await nextBuildNumber();
   const now = new Date();
   const two = (n) => String(n).padStart(2, '0');
@@ -82,7 +89,7 @@ const buildOptions = {
   bundle: true,
   format: 'iife',
   target: 'chrome114',
-  sourcemap: true,
+  sourcemap: !store,
   logLevel: 'info',
   plugins: [stampVersionPlugin],
 };
@@ -99,4 +106,12 @@ if (watch) {
   await esbuild.build(buildOptions);
   await copyStatic();
   console.log('[useful-subtitle] build complete →', outdir);
+  if (store) {
+    const { version } = JSON.parse(await readFile(resolve(outdir, 'manifest.json'), 'utf8'));
+    const zip = resolve(root, `useful-subtitle-${version}.zip`);
+    await rm(zip, { force: true });
+    // manifest.json が zip の直下に来るよう、フォルダの中から固める。
+    execFileSync('zip', ['-qrX', zip, '.', '-x', '.*'], { cwd: outdir, stdio: 'inherit' });
+    console.log('[useful-subtitle] store package →', zip);
+  }
 }

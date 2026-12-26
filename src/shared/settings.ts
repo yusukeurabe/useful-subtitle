@@ -4,6 +4,7 @@ import type { Settings } from './types';
 export const DEFAULT_MODEL = 'claude-haiku-5-5';
 
 export const DEFAULT_SETTINGS: Settings = {
+  dataConsent: false,
   apiKey: '',
   provider: 'anthropic',
   model: DEFAULT_MODEL,

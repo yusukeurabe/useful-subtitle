@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRequestBoundary, isRequest } from '../src/background/requestBoundary';
-import { DEFAULT_SETTINGS } from '../src/shared/settings';
+import { DEFAULT_SETTINGS as INITIAL_SETTINGS } from '../src/shared/settings';
 import type { HandlerDeps } from '../src/background/handler';
+
+/** 送信に同意済みの設定（同意前の動きは別に確かめる）。 */
+const DEFAULT_SETTINGS = { ...INITIAL_SETTINGS, dataConsent: true };
 const id = 'a'.repeat(32);
 const video: chrome.runtime.MessageSender = { id, frameId: 0, tab: { id: 1 } as chrome.tabs.Tab, url: 'https://www.youtube.com/watch?v=one' };
 function harness(overrides: Partial<HandlerDeps> = {}) {

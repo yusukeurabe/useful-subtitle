@@ -10,6 +10,7 @@ const field = (id: string) => document.getElementById(id) as HTMLInputElement;
 beforeEach(async () => {
   vi.resetModules();
   vi.clearAllMocks();
+  await saveSettings({ dataConsent: true });
   Object.assign(chrome.runtime, { id: 'a'.repeat(32) });
   document.body.innerHTML = readFileSync('src/options/options.html', 'utf8');
 });
@@ -140,5 +141,26 @@ describe('options usage list', () => {
     await selectProvider('anthropic');
     expect(field('usageTitle').textContent).toBe('その他の API を使用する機能（従量課金）');
     expect(states('[data-usage="used"]')).toEqual(Array(2).fill('API を使用する'));
+  });
+});
+
+describe('データ送信の同意', () => {
+  it('未同意なら案内を出し、接続テストも送らない。チェックすると保存され、外すと取り消せる', async () => {
+    await saveSettings({ dataConsent: false, apiKey: 'saved-key' });
+    await start();
+    expect(field('dataConsent').checked).toBe(false);
+    expect(field('consentNeeded').hidden).toBe(false);
+    field('test').click();
+    await flush();
+    expect(sendRequest).not.toHaveBeenCalled();
+    expect(field('status').textContent).toContain('同意');
+
+    for (const checked of [true, false]) {
+      field('dataConsent').checked = checked;
+      field('dataConsent').dispatchEvent(new Event('change'));
+      await flush();
+      expect((await getSettings()).dataConsent).toBe(checked);
+      expect(field('consentNeeded').hidden).toBe(checked);
+    }
   });
 });
