@@ -2,6 +2,8 @@ import { findNewBuild } from '../shared/diskVersion';
 import { hasOpenPages } from '../shared/presence';
 
 const ALARM = 'self-update';
+/** 確認の間隔（分）。Chrome が許す最短の30秒。 */
+const PERIOD_MINUTES = 0.5;
 const ATTEMPT_KEY = 'selfUpdateAttempt';
 
 export interface SelfUpdateDeps {
@@ -27,7 +29,7 @@ export async function checkSelfUpdate(deps: SelfUpdateDeps): Promise<void> {
   deps.reload();
 }
 
-/** 1分ごとに新しいビルドを確かめる。フォルダから読み込んだ拡張機能だけで使う（ストア版は Chrome が更新する）。 */
+/** 30秒ごとと、タブを閉じたときに、新しいビルドを確かめる。フォルダから読み込んだ拡張機能だけで使う（ストア版は Chrome が更新する）。 */
 export function startSelfUpdate(): void {
   const deps: SelfUpdateDeps = {
     findNewBuild,
@@ -42,12 +44,15 @@ export function startSelfUpdate(): void {
     setAttempt: (version) => chrome.storage.local.set({ [ATTEMPT_KEY]: version }),
     reload: () => chrome.runtime.reload(),
   };
+  const check = (): void => void checkSelfUpdate(deps).catch(() => {});
   chrome.alarms.onAlarm.addListener((alarm) => {
-    if (alarm.name === ALARM) void checkSelfUpdate(deps).catch(() => {});
+    if (alarm.name === ALARM) check();
   });
-  // background は何度も起動し直される。作り直すと待ち時間が最初に戻るので、無いときだけ作る。
+  // 動画ページを閉じて切り替えられるようになったら、次の定期確認を待たない。
+  chrome.tabs.onRemoved.addListener(check);
+  // background は何度も起動し直される。作り直すと待ち時間が最初に戻るので、無いときと間隔が違うときだけ作る。
   void chrome.alarms.get(ALARM).then((alarm) => {
-    if (!alarm) return chrome.alarms.create(ALARM, { periodInMinutes: 1 });
+    if (alarm?.periodInMinutes !== PERIOD_MINUTES) return chrome.alarms.create(ALARM, { periodInMinutes: PERIOD_MINUTES });
     return undefined;
   }).catch(() => {});
 }

@@ -4,7 +4,10 @@
 
 cd "$(dirname "$0")" || exit 1
 
+MANUAL_MARK=".git/useful-subtitle-manual"
+
 finish() {
+  rm -f "$MANUAL_MARK"
   echo
   read -r -p "Enter キーを押すと終了します。" _
   exit "$1"
@@ -33,6 +36,9 @@ main() {
   fi
 
   before="$(git rev-parse HEAD)" || fail "Git のフォルダではありません。"
+  # 自動更新が同時にビルドしてぶつからないよう、作業中の印を置く。
+  trap 'rm -f "$MANUAL_MARK"' EXIT
+  echo "$$" > "$MANUAL_MARK"
 
   echo
   echo "▶ 1/3 最新版を取り込んでいます…"
@@ -47,6 +53,7 @@ main() {
   echo "▶ 3/3 ビルドしています…"
   npm run build || fail "ビルドに失敗しました。"
 
+  git rev-parse HEAD > dist/.built-commit # 自動更新が同じ内容を作り直さないように
   version="$(node -p "JSON.parse(require('fs').readFileSync('dist/manifest.json', 'utf8')).version_name")" ||
     fail "ビルド結果のバージョンを読めませんでした。"
 
