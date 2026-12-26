@@ -77,7 +77,7 @@ check_once() {
   report "最新です: ${version}"
   echo "$(date '+%F %T') 完了: ${version}"
   if [ -z "$built" ] || git diff --quiet "$built" HEAD -- native; then
-    notify "${version} を取り込みました。動画ページを閉じると切り替わります。"
+    notify "${version} を取り込みました。動画の再生が止まると切り替わります。"
   else
     notify "${version} を取り込みました。Mac 側の接続プログラムも変わったため、再登録が必要です。"
   fi

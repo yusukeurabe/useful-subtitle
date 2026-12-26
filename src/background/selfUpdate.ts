@@ -1,50 +1,75 @@
 import { findNewBuild } from '../shared/diskVersion';
-import { hasOpenPages } from '../shared/presence';
+import { findOpenPages, reloadStoppedTabs, type OpenPages } from '../shared/presence';
 
 const ALARM = 'self-update';
 /** 確認の間隔（分）。Chrome が許す最短の30秒。 */
 const PERIOD_MINUTES = 0.5;
 const ATTEMPT_KEY = 'selfUpdateAttempt';
+const TABS_KEY = 'selfUpdateTabs';
+/** 切り替え後に再読み込みするタブの記録が有効な時間。古い記録で別のタブを触らないため。 */
+const TABS_VALID_MS = 60_000;
 
 export interface SelfUpdateDeps {
   findNewBuild: () => Promise<string | null>;
-  hasOpenPages: () => Promise<boolean>;
+  findOpenPages: () => Promise<OpenPages>;
   /** 新しいビルドが切り替え待ちであることをアイコンに出す／消す。 */
   showPending: (version: string | null) => Promise<void>;
   /** 前に自動で切り替えようとしたバージョン。 */
   getAttempt: () => Promise<string | undefined>;
   setAttempt: (version: string) => Promise<void>;
+  /** 切り替え後に再読み込みするタブを覚える。 */
+  rememberTabs: (ids: number[]) => Promise<void>;
   reload: () => void;
 }
 
 /**
- * 新しいビルドがあれば読み込み直す。動画ページか設定画面が開いている間は印だけ出して待つ。
+ * 新しいビルドがあれば読み込み直す。動画の再生中など、使用中のページがある間は印だけ出して待つ。
+ * 再生も操作もしていない動画ページは、切り替えた後に再読み込みして字幕機能を戻す。
  * 同じバージョンへの自動切り替えは1回だけにする（切り替わらないときに繰り返さないため）。
  */
 export async function checkSelfUpdate(deps: SelfUpdateDeps): Promise<void> {
   const version = await deps.findNewBuild();
   if (version === null) return deps.showPending(null);
-  if ((await deps.getAttempt()) === version || (await deps.hasOpenPages())) return deps.showPending(version);
+  if ((await deps.getAttempt()) === version) return deps.showPending(version);
+  const pages = await deps.findOpenPages();
+  if (pages.busy) return deps.showPending(version);
   await deps.setAttempt(version);
+  await deps.rememberTabs(pages.idleTabs);
   deps.reload();
+}
+
+/** 切り替えの直前に覚えたタブを再読み込みする。background の起動時に呼ぶ。 */
+async function restoreTabs(): Promise<void> {
+  const saved = (await chrome.storage.local.get(TABS_KEY))[TABS_KEY] as { ids: number[]; at: number } | undefined;
+  if (!saved) return;
+  await chrome.storage.local.remove(TABS_KEY);
+  if (Date.now() - saved.at < TABS_VALID_MS) await reloadStoppedTabs(saved.ids);
 }
 
 /** 30秒ごとと、タブを閉じたときに、新しいビルドを確かめる。フォルダから読み込んだ拡張機能だけで使う（ストア版は Chrome が更新する）。 */
 export function startSelfUpdate(): void {
   const deps: SelfUpdateDeps = {
     findNewBuild,
-    hasOpenPages,
+    findOpenPages,
     showPending: async (version) => {
       await chrome.action.setBadgeText({ text: version ? 'NEW' : '' });
       await chrome.action.setTitle({
-        title: version ? '更新あり: 動画ページを閉じると自動で切り替わります' : 'Useful Subtitle 設定を開く',
+        title: version ? '更新あり: 動画の再生が止まると自動で切り替わります' : 'Useful Subtitle 設定を開く',
       });
     },
     getAttempt: async () => (await chrome.storage.local.get(ATTEMPT_KEY))[ATTEMPT_KEY] as string | undefined,
     setAttempt: (version) => chrome.storage.local.set({ [ATTEMPT_KEY]: version }),
+    rememberTabs: (ids) => chrome.storage.local.set({ [TABS_KEY]: { ids, at: Date.now() } }),
     reload: () => chrome.runtime.reload(),
   };
-  const check = (): void => void checkSelfUpdate(deps).catch(() => {});
+  // 確認が重なって二重に切り替えないよう、終わるまで次を始めない。
+  let checking = false;
+  const check = (): void => {
+    if (checking) return;
+    checking = true;
+    void checkSelfUpdate(deps).catch(() => {}).finally(() => { checking = false; });
+  };
+  void restoreTabs().catch(() => {});
   chrome.alarms.onAlarm.addListener((alarm) => {
     if (alarm.name === ALARM) check();
   });
