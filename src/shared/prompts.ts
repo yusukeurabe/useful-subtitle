@@ -1,4 +1,5 @@
 import { dictionaryHeadword, isSingleWord, normalizeWord } from './dictionary';
+import { restoreDroppedG } from './droppedG';
 import type { CaptionNeighbors, ExplanationLanguage } from './types';
 import type { NumberedDefinition } from './definitionRefs';
 
@@ -92,7 +93,15 @@ export function buildExplanationPrompt(
  */
 function headwordRule(selection: string): string {
   const headword = dictionaryHeadword(selection);
-  if (headword === normalizeWord(selection).replace(/’/g, "'")) return '';
+  const word = normalizeWord(selection).replace(/’/g, "'");
+  if (headword === word) return '';
+  if (restoreDroppedG(word) === headword) {
+    const extra = word.endsWith("'s") ? '付いている \'s の働きも文脈から判断して説明行で補足する。' : '';
+    return (
+      `選択した "${selection}" は "${headword}" の g を落とした、くだけた発音の綴り。` +
+      `品詞行は "${headword}" について書き、g を落とした話し言葉の形であることを説明行で補足する。${extra}\n`
+    );
+  }
   return (
     `選択した "${selection}" は見出し語 "${headword}" に短縮や所有格が付いた形。` +
     `品詞行は見出し語 "${headword}" について書き、付いている部分の働き` +

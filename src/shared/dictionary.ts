@@ -1,3 +1,4 @@
+import { restoreDroppedG } from './droppedG';
 import { LETTERS, stripAccents } from './letters';
 
 /** Cambridge の見出し語の定義（品詞ごと）。 */
@@ -70,11 +71,13 @@ const KEEP_WHOLE = new Set(["let's"]);
 
 /**
  * 辞書・発音を引くときの見出し語。hull's → hull、he'll → he、boys' → boys のように
- * 語末の短縮と所有格のアポストロフィを外す。字幕上の語と AI に渡す語は元のまま使う。
+ * 語末の短縮と所有格のアポストロフィを外す。traipsin' のように g を落とした形は traipsing に戻す。字幕上の語と AI に渡す語は元のまま使う。
  */
 export function dictionaryHeadword(selection: string): string {
   const w = normalizeWord(selection).replace(/’/g, "'");
   if (!isSingleWord(w) || KEEP_WHOLE.has(w)) return w;
+  const restored = restoreDroppedG(w);
+  if (restored) return restored;
   const m = CLITIC_RE.exec(w);
   if (m) return m[1];
   // 複数形の所有格（boys'）。単数に戻すかは別の話なので、アポストロフィだけ外す。
@@ -95,7 +98,9 @@ export function cambridgeUrl(selection: string): string {
   if (isSingleWord(selection)) {
     return `${CAMBRIDGE_BASE}/us/dictionary/english/${encodeURIComponent(dictionaryHeadword(norm))}`;
   }
-  return `${CAMBRIDGE_BASE}/us/search/direct/?datasetsearch=english&q=${encodeURIComponent(norm)}`;
+  // goin' home のまま検索すると綴りの候補の一覧に飛ぶので、g を補って検索する。
+  const query = norm.split(' ').map((w) => restoreDroppedG(w) ?? w).join(' ');
+  return `${CAMBRIDGE_BASE}/us/search/direct/?datasetsearch=english&q=${encodeURIComponent(query)}`;
 }
 
 /**

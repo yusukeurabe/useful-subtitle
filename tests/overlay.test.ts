@@ -61,6 +61,15 @@ describe('createOverlay — 字幕の頭から再生する▶ボタン', () => {
     expect(replayBtn()).not.toBeNull();
   });
 
+  it("字幕の traipsin' は1語で出て、ポップアップのリンクは traipsing のページに向く", () => {
+    overlay = createOverlay(noopCallbacks(), { bottomPercent: 10, onBottomChange: () => {} });
+    overlay.renderLine("traipsin' around", tokenizeLine("traipsin' around"), 1);
+    const word = shadow().querySelector<HTMLElement>('.word')!;
+    expect(word.textContent).toBe("traipsin'");
+    overlay.openPopup(word.getBoundingClientRect(), word.textContent!);
+    expect(shadow().querySelector<HTMLAnchorElement>('.act-link')!.href).toMatch(/\/english\/traipsing$/);
+  });
+
   it('▶クリックで onSeek が renderLine の videoTime で呼ばれる', () => {
     const seeks: number[] = [];
     overlay = createOverlay(
