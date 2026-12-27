@@ -1,4 +1,4 @@
-import { isYouTube, youtubeVideoId } from './site';
+import { isNetflix, isYouTube, netflixVideoId, youtubeVideoId } from './site';
 import {
   PRIME_EPISODE_INFO_SELECTOR,
   PRIME_NEXT_UP_CARD_SELECTOR,
@@ -23,6 +23,10 @@ export function extractContentId(href: string): string {
   if (isYouTube(href)) {
     const id = youtubeVideoId(href);
     return id ? `youtube:${id}` : '';
+  }
+  if (isNetflix(href)) {
+    const id = netflixVideoId(href);
+    return id ? `netflix:${id}` : '';
   }
   // 1) GTI（エピソード単位で最も精密）: amzn1.dv.gti.<token>
   const gti = href.match(/amzn1\.dv\.gti\.[A-Za-z0-9-]+/);
@@ -53,7 +57,7 @@ export interface TitleSwitchDetector {
 }
 
 export interface TitleSwitchOptions {
-  /** YouTube は動画 ID だけで判定し、広告・ライブによる尺の変化を無視する。 */
+  /** YouTube・Netflix は動画 ID だけで判定し、広告・ライブによる尺の変化を無視する。 */
   useDuration?: boolean;
   /** 本編とみなす最低尺（秒）。これ未満の duration は尺シグナルとして無視。既定 300。 */
   minTitleSeconds?: number;

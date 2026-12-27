@@ -1,14 +1,14 @@
 {
   "manifest_version": 3,
-  "name": "Useful Subtitle — Prime Video・YouTube 英語学習",
-  "version": "0.27.2",
+  "name": "Useful Subtitle — Prime Video・YouTube・Netflix 英語学習",
+  "version": "0.28.0",
   "icons": {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",
     "48": "icons/icon-48.png",
     "128": "icons/icon-128.png"
   },
-  "description": "Prime Video・YouTube の字幕の単語・フレーズ・イディオムをクリックすると Claude が日本語で解説します。",
+  "description": "Prime Video・YouTube・Netflix の字幕の単語・フレーズ・イディオムをクリックすると Claude が日本語で解説します。",
   "permissions": ["storage", "offscreen", "nativeMessaging", "alarms"],
   "host_permissions": [
     "https://api.anthropic.com/*",
@@ -25,10 +25,17 @@
         "https://www.amazon.co.jp/gp/video/*",
         "https://www.amazon.com/gp/video/*",
         "https://www.youtube.com/*",
-        "https://youtube.com/*"
+        "https://youtube.com/*",
+        "https://www.netflix.com/*"
       ],
       "js": ["content.js"],
       "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://www.netflix.com/*"],
+      "js": ["netflixPage.js"],
+      "run_at": "document_idle",
+      "world": "MAIN"
     }
   ],
   "options_ui": {

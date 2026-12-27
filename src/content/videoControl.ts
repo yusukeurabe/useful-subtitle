@@ -1,5 +1,6 @@
-import { isYouTube, isYouTubeAd, youtubePlayer } from './site';
-import { VIDEO_SELECTOR, PLAYPAUSE_BUTTON_SELECTORS, YOUTUBE_VIDEO_SELECTOR } from '../shared/selectors';
+import { isNetflix, isNetflixAd, isYouTube, isYouTubeAd, netflixVideoId, youtubePlayer } from './site';
+import { sendNetflixCommand } from '../shared/netflixCommand';
+import { NETFLIX_VIDEO_SELECTOR, VIDEO_SELECTOR, PLAYPAUSE_BUTTON_SELECTORS, YOUTUBE_VIDEO_SELECTOR } from '../shared/selectors';
 
 /**
  * 本編 video を選ぶのに使う最小限のプロパティ。
@@ -56,14 +57,25 @@ export function findVideo(): HTMLVideoElement | null {
     if (!youtubePlayer() || isYouTubeAd()) return null;
     return document.querySelector<HTMLVideoElement>(YOUTUBE_VIDEO_SELECTOR);
   }
+  if (isNetflix()) {
+    if (!netflixVideoId() || isNetflixAd()) return null;
+    const inPlayer = pickBestVideo(Array.from(document.querySelectorAll<HTMLVideoElement>(NETFLIX_VIDEO_SELECTOR)));
+    if (inPlayer) return inPlayer;
+  }
   const videos = document.querySelectorAll<HTMLVideoElement>(VIDEO_SELECTOR);
   return pickBestVideo(Array.from(videos));
+}
+
+/** v を一時停止する。Netflix では Netflix 自身のプレイヤーに頼み、すぐ止まらなければ video を直接止める。 */
+export function pauseElement(v: HTMLVideoElement): void {
+  if (isNetflix()) sendNetflixCommand({ type: 'pause' });
+  if (!v.paused) v.pause();
 }
 
 /** 再生中なら一時停止する。 */
 export function pauseVideo(): void {
   const v = findVideo();
-  if (v && !v.paused) v.pause();
+  if (v && !v.paused) pauseElement(v);
 }
 
 /** 停止中なら再生を再開する。 */
@@ -87,15 +99,49 @@ function findPlayPauseButton(): HTMLElement | null {
  * Prime は一時停止中の生の <video>.play() を握り潰して停止のままにすることがある。
  * そこで play() のあと少し待ってもまだ停止中なら、Prime 自身の再生ボタンを押す
  * （状態機械ごと動かすので握り潰されない）。YouTube は play() だけで再開できる。
+ * Netflix は Netflix 自身のプレイヤーに頼み、少し待っても停止中なら play() を試す。
  * 戻り値は「少し待ってからボタンを押す」処理を取り消す関数（直後に止め直す場合用）。
  */
 export function resumeVideo(v: HTMLVideoElement): () => void {
+  if (isNetflix() && sendNetflixCommand({ type: 'play' })) {
+    const retry = setTimeout(() => {
+      if (v.paused && v.isConnected && findVideo() === v) void v.play().catch(() => undefined);
+    }, 200);
+    return () => clearTimeout(retry);
+  }
   void v.play().catch(() => undefined);
   const timer = setTimeout(() => {
     if (!v.paused) return; // 既に再生できている → 何もしない
-    if (!isYouTube() && v.isConnected && findVideo() === v) findPlayPauseButton()?.click();
+    if (!isYouTube() && !isNetflix() && v.isConnected && findVideo() === v) findPlayPauseButton()?.click();
   }, 200);
   return () => clearTimeout(timer);
+}
+
+/**
+ * Netflix へ頼んだシークのうち、まだ終わっていないものの行き先。Netflix のシークは少し遅れて
+ * currentTime に反映されるので、続けて ↺5 を押したときに 1 回ぶんを取りこぼさないよう覚えておく。
+ */
+let pendingSeek: { video: HTMLVideoElement; target: number } | null = null;
+/** シークの完了通知が来ないときに、覚えた行き先を捨てるまでの時間。 */
+const PENDING_SEEK_MS = 1500;
+
+/** 再生位置。Netflix でシークの途中なら、その行き先。 */
+function positionOf(v: HTMLVideoElement): number {
+  return pendingSeek?.video === v ? pendingSeek.target : v.currentTime;
+}
+
+/** Netflix は currentTime の書き換えで再生エラーになるため、必ず Netflix 自身のプレイヤーに頼む。 */
+function seekNetflix(v: HTMLVideoElement, target: number): void {
+  if (!sendNetflixCommand({ type: 'seek', seconds: target })) {
+    console.warn('[Useful Subtitle] Netflix のプレイヤーに接続できず、再生位置を動かせませんでした');
+    return;
+  }
+  const seek = { video: v, target };
+  pendingSeek = seek;
+  const done = (): void => { if (pendingSeek === seek) pendingSeek = null; };
+  v.addEventListener('seeked', done, { once: true });
+  setTimeout(done, PENDING_SEEK_MS);
+  resumeVideo(v);
 }
 
 /**
@@ -108,6 +154,10 @@ export function resumeVideo(v: HTMLVideoElement): () => void {
  * ボタン押下が skip される（v.paused が false）ので、再生中クリックを誤って停止しない。
  */
 function seekElement(v: HTMLVideoElement, seconds: number): void {
+  if (isNetflix()) {
+    seekNetflix(v, Math.max(0, seconds));
+    return;
+  }
   v.currentTime = Math.max(0, seconds);
   resumeVideo(v);
   v.addEventListener('seeked', () => {
@@ -130,7 +180,7 @@ export function seekVideo(seconds: number): void {
  */
 export function rewindVideo(seconds: number): void {
   const v = findVideo();
-  if (v) seekElement(v, v.currentTime - seconds);
+  if (v) seekElement(v, positionOf(v) - seconds);
 }
 
 /**
@@ -141,10 +191,11 @@ export function rewindVideo(seconds: number): void {
 export function forwardVideo(seconds: number): void {
   const v = findVideo();
   if (!v) return;
-  let target = v.currentTime + seconds;
+  const position = positionOf(v);
+  let target = position + seconds;
   if (Number.isFinite(v.duration) && v.duration > 0) {
     const limit = v.duration - 0.5;
-    if (target > limit) target = Math.max(v.currentTime, limit);
+    if (target > limit) target = Math.max(position, limit);
   }
   seekElement(v, target);
 }
@@ -157,5 +208,5 @@ export function togglePlayVideo(): void {
   const v = findVideo();
   if (!v) return;
   if (v.paused) resumeVideo(v);
-  else v.pause();
+  else pauseElement(v);
 }

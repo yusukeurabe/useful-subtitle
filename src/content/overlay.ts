@@ -1,7 +1,7 @@
-import { isYouTube, youtubePlayer } from './site';
+import { isNetflix, isYouTube, netflixVideoId, shieldFromNetflixPlayer, youtubePlayer } from './site';
 import type { Token } from '../shared/tokenize';
 import type { WordSense } from '../shared/explanation';
-import { CAPTION_TEXT_SELECTORS, YOUTUBE_CAPTION_SELECTORS } from '../shared/selectors';
+import { CAPTION_TEXT_SELECTORS, NETFLIX_CAPTION_SELECTORS, YOUTUBE_CAPTION_SELECTORS } from '../shared/selectors';
 import { cambridgeUrl, formatIpaForDisplay } from '../shared/dictionary';
 import { createListIcon, createPauseIcon, createPlayIcon, createSpeakerButton } from './icons';
 import { isUserClick } from './userClick';
@@ -291,9 +291,11 @@ function createPopupActionButton(action: PopupAction): HTMLButtonElement {
 
 export function createOverlay(callbacks: OverlayCallbacks, options: OverlayOptions): Overlay {
   const youtube = isYouTube();
+  const netflix = isNetflix();
   const host = document.createElement('div');
   host.id = 'useful-subtitle-overlay';
   host.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483000;';
+  shieldFromNetflixPlayer(host);
   const shadow = host.attachShadow({ mode: 'open' });
 
   const style = document.createElement('style');
@@ -445,7 +447,10 @@ export function createOverlay(callbacks: OverlayCallbacks, options: OverlayOptio
 
   // ネイティブ字幕を隠す（テキストは DOM に残るので読み取りは可能）。
   const hideStyle = document.createElement('style');
-  hideStyle.textContent = `${(youtube ? YOUTUBE_CAPTION_SELECTORS : CAPTION_TEXT_SELECTORS).join(', ')} { visibility: hidden !important; }`;
+  // Netflix は中の要素に表示の指定が付いていても確実に消えるよう、要素ごと透明にする。
+  hideStyle.textContent = netflix
+    ? `${NETFLIX_CAPTION_SELECTORS.join(', ')} { opacity: 0 !important; }`
+    : `${(youtube ? YOUTUBE_CAPTION_SELECTORS : CAPTION_TEXT_SELECTORS).join(', ')} { visibility: hidden !important; }`;
   if (youtube) {
     // 実画面で確認した Language Reactor 専用 UI のみを隠す。標準字幕の DOM は残す。
     // ホストがある間だけ適用するため、動画ページ離脱・destroy 時は元の表示へ戻る。
@@ -1058,7 +1063,10 @@ export function createOverlay(callbacks: OverlayCallbacks, options: OverlayOptio
 
   // --- マウント & 全画面追従 ---
   const attach = (): void => {
-    const target = youtube ? youtubePlayer() : document.fullscreenElement ?? document.body;
+    // Netflix はページを読み込み直さずにホームへ戻るので、再生ページの間だけ取り付ける。
+    const target = youtube ? youtubePlayer()
+      : netflix && !netflixVideoId() ? null
+        : document.fullscreenElement ?? document.body;
     if (!target) {
       hidePopup(false);
       host.remove();

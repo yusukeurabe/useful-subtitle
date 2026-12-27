@@ -40,6 +40,7 @@ function setup(video: FakeVideo | null) {
   const resume = vi.fn((_v: HTMLVideoElement) => cancel);
   const hp = createHoverPause({
     findVideo: () => video as unknown as HTMLVideoElement | null,
+    pause: (v) => v.pause(),
     resume,
   });
   return { hp, resume, cancel };

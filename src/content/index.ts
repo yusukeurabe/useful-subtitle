@@ -1,4 +1,4 @@
-import { isYouTube, isYouTubeAd } from './site';
+import { isNetflix, isNetflixAd, isYouTube, isYouTubeAd } from './site';
 import { getSettings, saveSettingsQuietly } from '../shared/settings';
 import { tokenizeLine } from '../shared/tokenize';
 import { toTrueCase } from '../shared/truecase';
@@ -9,7 +9,7 @@ import { createTranscriptRecorder, createRollingTranscriptRecorder } from './tra
 import { runLookup } from './interaction';
 import { playPronunciation } from './audio';
 import { fetchWordInfo } from './word';
-import { findVideo, forwardVideo, pauseVideo, resumeVideo, rewindVideo, seekVideo, togglePlayVideo } from './videoControl';
+import { findVideo, forwardVideo, pauseElement, pauseVideo, resumeVideo, rewindVideo, seekVideo, togglePlayVideo } from './videoControl';
 import { createHoverPause } from './hoverPause';
 import { createCaptionTimeline } from './captionContext';
 import { createLineStartTracker } from './lineStart';
@@ -28,6 +28,8 @@ const MAX_SEPARATE_TRANSLATION_CHARS = 300;
 async function main(): Promise<void> {
   const settings = await getSettings();
   const youtube = isYouTube();
+  // 動画 ID が URL で分かり、ページを読み込み直さずに動画が切り替わるサイト（YouTube・Netflix）。
+  const idSite = youtube || isNetflix();
   let generation = 0;
   const notifyContextChanged = (): void => {
     try {
@@ -45,7 +47,7 @@ async function main(): Promise<void> {
 
   // 字幕ホバーで一時停止（設定 OFF なら null で、通知は何もしない）。
   const hoverPause = settings.pauseOnSubtitleHover
-    ? createHoverPause({ findVideo, resume: resumeVideo })
+    ? createHoverPause({ findVideo, pause: pauseElement, resume: resumeVideo })
     : null;
   // 画面に出た字幕を時刻順に覚え、解説のときに前後の字幕を添える（字幕をまたぐ文・フレーズ対策）。
   const timeline = createCaptionTimeline();
@@ -157,10 +159,10 @@ async function main(): Promise<void> {
         onOpenChange: (open) => overlay.setTranscriptOpen(open),
       })
     : null;
-  panel?.setVisible(!youtube);
+  panel?.setVisible(!idSite);
   let entryId = 0;
-  // Prime は作品コード＋本編の尺、YouTube は動画 ID のみで切り替えを判定する。
-  const titleSwitch = createTitleSwitchDetector({ useDuration: !youtube });
+  // Prime は作品コード＋本編の尺、YouTube・Netflix は動画 ID のみで切り替えを判定する。
+  const titleSwitch = createTitleSwitchDetector({ useDuration: !idSite });
 
   const resetForNewTitle = (): void => {
     generation++;
@@ -210,7 +212,7 @@ async function main(): Promise<void> {
     panel?.clear((entry) => entry.id > marker);
   };
 
-  if (panel && !youtube) {
+  if (panel && !idSite) {
     // 動画の読み込み（エピソード切替など）を検知。フロンティアは従来どおり常に初期化し
     // （新しい動画を時刻 0 付近から記録できるように）、加えて作品が本当に変わったかを
     // 判定して履歴を全消去する。メディアイベントはバブリングしないため document の
@@ -257,10 +259,11 @@ async function main(): Promise<void> {
     overlay.syncMount();
     panel?.setVisible(context.active && !context.isAd);
     // ページ離脱・広告開始でも進行中の翻訳を無効化する。履歴は動画 ID 変更時だけ消す。
-    if (youtube && ((wasActive && !context.active) || (!wasAd && context.isAd))) {
+    if (idSite && ((wasActive && !context.active) || (!wasAd && context.isAd))) {
       generation++;
       notifyContextChanged();
       rollingRecorder.breakSequence();
+      recorder.breakRange();
     }
     if (context.contentId !== previousId) {
       beforeAdText = '';
@@ -329,7 +332,7 @@ async function main(): Promise<void> {
     const requestHistoryGeneration = historyGeneration;
     const contentId = context.contentId;
     const validSession = (): boolean => requestGeneration === generation && (
-      !youtube || (!isYouTubeAd() && contentId === extractContentId(location.href))
+      !idSite || (!(youtube ? isYouTubeAd() : isNetflixAd()) && contentId === extractContentId(location.href))
     );
     // 同時に出る台詞はふつう 2 つまで。ページに字幕要素が大量にあっても訳のリクエストを
     // 増やしすぎないよう、個別に訳すのは 1 回の更新につき数行の短い文までにする。
@@ -365,7 +368,7 @@ async function main(): Promise<void> {
     } else {
       translate();
     }
-  }, panel && !youtube ? onTitleLabel : undefined);
+  }, panel && !idSite ? onTitleLabel : undefined);
 
   console.info('[Useful Subtitle] active on', location.hostname);
 }

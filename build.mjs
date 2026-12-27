@@ -12,9 +12,10 @@ const store = process.argv.includes('--store');
 const finalDir = resolve(root, store ? 'dist-store' : 'dist');
 /** 完成してから本来の場所へ入れ替える。失敗しても、Chrome が読んでいる動く版を壊さない。 */
 const outdir = watch ? finalDir : `${finalDir}.next`;
-/** esbuild entry points → dist/content.js, dist/background.js, dist/options.js */
+/** esbuild entry points → dist/content.js, dist/netflixPage.js, dist/background.js, dist/options.js */
 const entryPoints = {
   content: resolve(root, 'src/content/index.ts'),
+  netflixPage: resolve(root, 'src/netflixPage/index.ts'),
   background: resolve(root, 'src/background/index.ts'),
   options: resolve(root, 'src/options/options.ts'),
   offscreen: resolve(root, 'src/offscreen/index.ts'),
