@@ -1,8 +1,8 @@
-# Useful Subtitle — Prime Video・YouTube 英語学習字幕
+# Useful Subtitle — Prime Video・YouTube・Netflix 英語学習字幕
 
-Amazon Prime Video・YouTube の字幕の **単語・フレーズ・イディオム** をクリックすると、**Claude（Anthropic）が文脈に沿った日本語解説** をその場で表示する Chrome 拡張機能です。
+Amazon Prime Video・YouTube・Netflix の字幕の **単語・フレーズ・イディオム** をクリックすると、**Claude（Anthropic）が文脈に沿った日本語解説** をその場で表示する Chrome 拡張機能です。
 
-> 個人用の英語学習ツール（非公式。Amazon / Google / Anthropic とは無関係）。
+> 個人用の英語学習ツール（非公式。Amazon / Google / Netflix / Anthropic とは無関係）。
 
 ## 主な機能
 
@@ -15,7 +15,8 @@ Amazon Prime Video・YouTube の字幕の **単語・フレーズ・イディオ
 
 ## 仕組み
 
-- Prime Video（`.atvwebplayersdk-captions-text`）または YouTube の標準プレイヤー（`#movie_player` 内の `.ytp-caption-segment`）が描画する字幕テキストを `MutationObserver` で読み取り、クリック可能なカスタム字幕に置き換え
+- Prime Video（`.atvwebplayersdk-captions-text`）、YouTube の標準プレイヤー（`#movie_player` 内の `.ytp-caption-segment`）、Netflix（`.player-timedtext-text-container`）が描画する字幕テキストを `MutationObserver` で読み取り、クリック可能なカスタム字幕に置き換え
+- Netflix の再生位置の移動・再生・停止は、ページ側で動く `src/netflixPage/` から Netflix 自身のプレイヤーに頼む（`<video>` の再生位置を直接書き換えると再生エラーになるため）
 - 解説・翻訳は設定した接続方式を使用。既定は Anthropic Messages API、任意でこの Mac の Claude Code を使う Claude サブスク方式に切り替え可能
 - 既定モデルは Claude Haiku 5.5 / `claude-haiku-5-5`。利用できない場合もモデル・接続方式を自動で切り替えません
 - API キーは `chrome.storage.local` に保持。サブスク方式ではキーを接続プログラムに渡しません
@@ -97,7 +98,7 @@ npm run setup:native -- --browser brave --extension-id EXTENSION_ID --uninstall
 
 ## 使い方
 
-1. Prime Video または YouTube の通常の動画ページ（`/watch?v=...`）で再生し、**英語字幕を ON**
+1. Prime Video または YouTube の通常の動画ページ（`/watch?v=...`）、Netflix の再生画面で再生し、**英語字幕を ON**
 2. YouTube では Language Reactor など他の字幕拡張を OFF にする（表示の重複・字幕取得の競合を防ぐ）
 3. 単語クリック／フレーズをドラッグ選択 → 解説ポップアップ（`×` / Esc / 外側クリックで閉じる）
 
@@ -125,10 +126,11 @@ npm run build:store # Chrome ウェブストア提出用の zip（docs/store/REA
 - 扱う情報と送り先は [プライバシーポリシー](./PRIVACY.md) を参照
 - YouTube はデスクトップ版 `www.youtube.com` / `youtube.com` の通常動画が対象です。ホームからのページ内遷移にも対応します。Shorts・埋め込み・モバイル版は対象外です。
 - 画面に現れた標準字幕だけを読みます。字幕のない動画、未再生部分の先読み、音声認識には対応しません。
+- Netflix は `www.netflix.com` の再生画面（`/watch/...`）が対象です。画像で描かれる字幕は読めません。別の話・作品へ移ると履歴をリセットします。再生位置の移動は公開されていない Netflix の機能を使うため、Netflix の更新で動かなくなる可能性があります。
 - YouTube の広告中は取得・翻訳送信・履歴記録を止めます。同じ動画の広告や尺の変化では履歴を消さず、別の動画 ID へ移ると履歴をリセットします。
 - YouTube の自動字幕は細かく更新されるため、履歴に途中の断片や重なる文章が残ることがあります。英語表示は即時更新し、翻訳送信は350ミリ秒まとめます（更新が続く場合は最大1.5秒待機）。途中の履歴には訳が付かない場合があります。API 応答時間も加わるため、更新が速い箇所では現在の字幕の訳が間に合わないことがあります。
 
-- Amazon / YouTube のプレイヤー更新で字幕セレクタが変わると動作しなくなる可能性があります（`src/shared/selectors.ts` のフォールバックで吸収を試みます）
+- Amazon / YouTube / Netflix のプレイヤー更新で字幕セレクタが変わると動作しなくなる可能性があります（`src/shared/selectors.ts` のフォールバックで吸収を試みます）
 - 字幕がオフだと読み取れません（再生側で英語字幕を ON にしてください）
 - 字幕テキスト・選択語句は解説のため選択した方式で Claude に送信されます
 

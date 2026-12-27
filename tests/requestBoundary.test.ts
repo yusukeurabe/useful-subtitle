@@ -39,6 +39,10 @@ describe('runtime boundary', () => {
   it.each([{ ...video, id: 'other' }, { ...video, url: 'https://evil.test' }, { ...video, frameId: 1 }, { ...video, url: 'https://www.amazon.com/shop' }, { ...video, url: 'https://www.youtube.com.evil.test/watch' }])('rejects unauthorized sender %j', sender => {
     expect(harness().boundary.dispatch({ type: 'translateLine', text: 'hi' }, sender)).toBeUndefined();
   });
+  it.each(['https://www.netflix.com/watch/81234567', 'https://www.netflix.com/browse'])('accepts the Netflix page %s (the sender URL can stay at the first page)', async url => {
+    expect(await harness().boundary.dispatch({ type: 'translateLine', text: 'hi' }, { ...video, url })).toMatchObject({ ok: true });
+    expect(harness().boundary.dispatch({ type: 'translateLine', text: 'hi' }, { ...video, url: url.replace('www.netflix.com', 'www.netflix.com.evil.test') })).toBeUndefined();
+  });
   it('allows only ping from options and never ping from a video', async () => {
     const h = harness(); const sender = { id, url: chrome.runtime.getURL('options.html') };
     expect(await h.boundary.dispatch({ type: 'ping' }, sender)).toMatchObject({ ok: true });

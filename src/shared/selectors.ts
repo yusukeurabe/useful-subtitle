@@ -50,3 +50,16 @@ export const YOUTUBE_CAPTION_SELECTORS: readonly string[] = [
  */
 export const YOUTUBE_CAPTION_LAYER_SELECTOR = '.caption-window';
 export const YOUTUBE_VIDEO_SELECTOR = '#movie_player video.html5-main-video';
+
+/**
+ * Netflix の文字の字幕。1 要素が画面上の 1 か所ぶんで、中の改行は <br>。
+ * 画像で描かれる字幕（一部の言語）は文字を読めないので対象にせず、標準の表示のまま残す。
+ */
+export const NETFLIX_CAPTION_SELECTORS: readonly string[] = [
+  '.player-timedtext .player-timedtext-text-container',
+  '.player-timedtext-text-container',
+];
+export const NETFLIX_CAPTION_LAYER_SELECTOR = '.player-timedtext-text-container';
+export const NETFLIX_VIDEO_SELECTOR = '.watch-video video';
+/** 広告つきプランで、広告の再生中だけ出る表示。 */
+export const NETFLIX_AD_SELECTOR = '[data-uia="ads-info-container"], [data-uia="ads-info-time"]';

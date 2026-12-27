@@ -3,12 +3,12 @@ import type { WordSense } from '../shared/explanation';
 import { cambridgeUrl, formatIpaForDisplay } from '../shared/dictionary';
 import { createChevronDownIcon, createChevronUpIcon, createCloseIcon, createSearchIcon, createSpeakerButton, createTrashIcon } from './icons';
 import { findMatches, stepMatch, type SearchMatch } from './transcriptSearch';
-import { isYouTube } from './site';
+import { isYouTube, shieldFromNetflixPlayer } from './site';
 import { pickNeighbors } from './captionContext';
 import type { CaptionNeighbors } from '../shared/types';
 import { isUserClick } from './userClick';
 
-// Prime Video 用の上下の空け幅。上はプレイヤー右上のアイコン（字幕・設定・全画面など）の下、
+// Prime Video・Netflix 用の上下の空け幅。上はプレイヤー右上のアイコン（字幕・設定・全画面など）の下、
 // 下はシークバーと再生ボタン群の上から外して、プレイヤーの操作部品にパネルが被らないようにする。
 const PRIME_TOP_OFFSET_PX = 96;
 const PRIME_BOTTOM_OFFSET_PX = 140;
@@ -293,7 +293,7 @@ const STYLES = `
   font-family: -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif;
 }
 .reopen.dragging { cursor: grabbing; }
-/* --- Prime Video 専用の見た目 ---
+/* --- Prime Video・Netflix の見た目 ---
  * 形は YouTube と同じカード。Prime は映像の上に重なるので、普段は地を薄く透かし、
  * カーソルを乗せて読むときだけ濃くする。上下はプレイヤーの操作部品を避ける。 */
 :host([data-site="prime"]) .host {
@@ -392,7 +392,8 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
   // 外側ホストにも最前面の z-index を置く。これが無いと再生本編で Prime Video の
   // プレイヤー（全面・高 z-index）に重なられ、履歴パネルが裏へ隠れてしまう。
   host.style.cssText = 'position:fixed;inset:0 0 0 auto;pointer-events:none;z-index:2147483000;';
-  // Prime Video だけ見た目を変える（:host([data-site="prime"]) のスタイルが効く）。YouTube は従来どおり。
+  // 映像の上に重なる Prime Video と Netflix は見た目を変える（:host([data-site="prime"]) のスタイルが効く）。
+  shieldFromNetflixPlayer(host);
   if (!isYouTube()) host.dataset.site = 'prime';
   const shadow = host.attachShadow({ mode: 'open' });
 

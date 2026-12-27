@@ -15,6 +15,8 @@ export interface HoverPause {
 export interface HoverPauseDeps {
   /** 本編 video を返す（無ければ null）。 */
   findVideo: () => HTMLVideoElement | null;
+  /** 再生中の v を止める。 */
+  pause: (v: HTMLVideoElement) => void;
   /**
    * 停止中の v を再生し直す。戻り値は保留中の再開処理を取り消す関数で、
    * 再開が済んだ後や複数回呼ばれても安全であること。
@@ -75,7 +77,7 @@ export function createHoverPause(deps: HoverPauseDeps): HoverPause {
       }
       const v = deps.findVideo();
       if (!v || v.paused) return; // もともと停止中なら触らない
-      v.pause();
+      deps.pause(v);
       pausedVideo = v;
       v.addEventListener('play', onPlay);
     },

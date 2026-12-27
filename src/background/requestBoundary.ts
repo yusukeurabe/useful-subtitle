@@ -5,7 +5,8 @@ export function isVideoUrl(value: string): boolean {
   try {
     const url = new URL(value);
     return url.protocol === 'https:' && (
-      ['www.youtube.com', 'youtube.com', 'www.primevideo.com'].includes(url.hostname)
+      // Netflix はページ内で移動しても最初の URL（ホームなど）が届くことがあるので、パスでは絞らない。
+      ['www.youtube.com', 'youtube.com', 'www.primevideo.com', 'www.netflix.com'].includes(url.hostname)
       || (['www.amazon.co.jp', 'www.amazon.com'].includes(url.hostname) && url.pathname.startsWith('/gp/video/'))
     );
   } catch { return false; }

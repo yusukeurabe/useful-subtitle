@@ -25,7 +25,7 @@
 説明:
 
 ```
-Prime Video と YouTube の英語字幕で、英語を学ぶための拡張機能です。
+Prime Video・YouTube・Netflix の英語字幕で、英語を学ぶための拡張機能です。
 
 ・字幕の単語をクリック、またはフレーズをドラッグすると、Claude が意味を日本語で解説します
 ・字幕の下に日本語訳を表示します（OFF にできます）
@@ -38,7 +38,7 @@ Anthropic の API キー（従量課金）、または Mac にインストール
 【データの送信】
 翻訳・解説・発音のため、表示された字幕と選んだ語句を Anthropic へ、調べる単語を Cambridge Dictionary と dictionaryapi.dev へ送ります。設定画面で同意するまで送信しません。開発者のサーバーには送りません。
 
-Amazon、YouTube、Anthropic、Cambridge University Press とは関係のない、個人が開発した拡張機能です。
+Amazon、YouTube、Netflix、Anthropic、Cambridge University Press とは関係のない、個人が開発した拡張機能です。
 ```
 
 ## プライバシーへの取り組み
@@ -46,7 +46,7 @@ Amazon、YouTube、Anthropic、Cambridge University Press とは関係のない�
 単一用途:
 
 ```
-Prime Video と YouTube に表示された英語字幕を、英語学習のために翻訳・解説する。
+Prime Video・YouTube・Netflix に表示された英語字幕を、英語学習のために翻訳・解説する。
 ```
 
 権限が必要な理由:
@@ -56,7 +56,7 @@ Prime Video と YouTube に表示された英語字幕を、英語学習のた�
 | storage | 設定、利用者の API キー、翻訳・解説の結果をブラウザ内に保存するため。 |
 | offscreen | 動画ページの制限を受けずに、単語の発音音声を再生するため。 |
 | nativeMessaging | 利用者が「Claude サブスク」方式を選んだときだけ、利用者自身が Mac に登録した接続プログラムを通じて Claude Code に翻訳・解説を依頼するため。API 方式では使わない。 |
-| ホスト権限 | 対象の動画ページ（Prime Video・YouTube）で字幕を読み取り、翻訳と操作部品を表示するため。api.anthropic.com は翻訳・解説、dictionary.cambridge.org と api.dictionaryapi.dev は発音・品詞・定義の取得に使う。 |
+| ホスト権限 | 対象の動画ページ（Prime Video・YouTube・Netflix）で字幕を読み取り、翻訳と操作部品を表示するため。api.anthropic.com は翻訳・解説、dictionary.cambridge.org と api.dictionaryapi.dev は発音・品詞・定義の取得に使う。 |
 
 - リモートコード: **使用していない**（外部から受け取るのは文章・辞書データ・音声だけで、コードは実行しない）
 - 収集するデータ: **認証情報**（API キー）と **ウェブサイトのコンテンツ**（字幕）にチェック
@@ -72,7 +72,7 @@ The extension needs the user's own Anthropic API key (or a locally registered na
 ## 審査で問題になりうる点
 
 - Cambridge Dictionary は公式 API ではなく、通常の辞書ページを読み取っている。先方の利用規約に触れる可能性があり、指摘されたら外す必要がある。
-- 名前に「Prime Video」「YouTube」を含む。公式と誤解されると指摘されたら、名前から外して説明文だけに書く。
+- 名前に「Prime Video」「YouTube」「Netflix」を含む。公式と誤解されると指摘されたら、名前から外して説明文だけに書く。
 
 ## ストア版への切り替え（Claude サブスク方式を使っている場合）
 

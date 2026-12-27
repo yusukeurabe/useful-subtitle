@@ -23,6 +23,6 @@ npm run test:native
 配布・実機確認用の `npm run build` は Mac に集約する。通し番号の `.build-number` は Git 管理外。日時付き version_name は `dist/manifest.json` にだけ出力する。
 
 - 拡張を再読み込みし、表示されたビルド日時を照合する。動画の視聴中は再読み込みや接続テストを割り込ませない。
-- YouTube と Prime Video の実際の字幕、単語選択、一時停止、音声を確かめる。
+- YouTube と Prime Video と Netflix の実際の字幕、単語選択、一時停止、音声を確かめる。
 - 自動更新を登録した Mac では、`main` へのマージが1〜2分でそのまま反映される。実機で試したい変更はマージ前に確かめる。
 - `native/` の変更は拡張の再読み込みだけでは反映されない。必要な場合は README の手順で再登録する。選択した接続方式を維持し、有料 API への自動切替は行わない。

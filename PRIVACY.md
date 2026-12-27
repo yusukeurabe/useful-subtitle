@@ -1,8 +1,8 @@
 # Useful Subtitle プライバシーポリシー
 
-最終更新日: 2026年12月26日
+最終更新日: 2026年12月27日
 
-Useful Subtitle は、Prime Video・YouTube の英語字幕を翻訳・解説する Chrome 拡張機能です。翻訳・解説・発音のために必要な情報だけを扱います。
+Useful Subtitle は、Prime Video・YouTube・Netflix の英語字幕を翻訳・解説する Chrome 拡張機能です。翻訳・解説・発音のために必要な情報だけを扱います。
 
 ## 扱う情報と送り先
 

@@ -1,12 +1,14 @@
 import { pickCaptionLines } from './captionExtractor';
 import {
   CAPTION_TEXT_SELECTORS,
+  NETFLIX_CAPTION_LAYER_SELECTOR,
+  NETFLIX_CAPTION_SELECTORS,
   PLAYER_CONTAINER_SELECTORS,
   YOUTUBE_CAPTION_LAYER_SELECTOR,
   YOUTUBE_CAPTION_SELECTORS,
 } from '../shared/selectors';
 import { extractContentId, readPrimeTitleLabel } from './contentIdentity';
-import { isYouTube, isYouTubeAd, youtubePlayer, youtubeVideoId } from './site';
+import { isNetflix, isNetflixAd, isYouTube, isYouTubeAd, netflixVideoId, youtubePlayer, youtubeVideoId } from './site';
 
 export interface CaptionObserver {
   stop: () => void;
@@ -39,6 +41,7 @@ export function startCaptionObserver(
   onTitleLabel?: (label: string) => void,
 ): CaptionObserver {
   const youtube = isYouTube();
+  const netflix = isNetflix();
   let last: string | null = null;
   let lastLabel: string | null = null;
   let previous: CaptionContext | undefined;
@@ -49,7 +52,7 @@ export function startCaptionObserver(
   const read = (): void => {
     frame = null;
     if (stopped) return;
-    if (!youtube && onTitleLabel) {
+    if (!youtube && !netflix && onTitleLabel) {
       const label = readPrimeTitleLabel(document);
       if (label !== null && label !== lastLabel) {
         lastLabel = label;
@@ -59,8 +62,9 @@ export function startCaptionObserver(
     const player = youtube ? youtubePlayer() : null;
     const context: CaptionContext = {
       contentId: extractContentId(location.href),
-      active: !youtube || (!navigating && !!youtubeVideoId()),
-      isAd: youtube && isYouTubeAd(player),
+      // Netflix のホームや作品紹介では予告にも字幕が出るので、再生ページだけを対象にする。
+      active: netflix ? !!netflixVideoId() : !youtube || (!navigating && !!youtubeVideoId()),
+      isAd: netflix ? isNetflixAd() : youtube && isYouTubeAd(player),
       captionsOff: youtube
         ? !!player?.querySelector(`${YOUTUBE_CAPTION_TOGGLE}[aria-pressed="false"]`)
         : [...document.querySelectorAll(PRIME_CAPTIONS_OFF)].some(button => button.closest(PRIME_PLAYER)),
@@ -69,7 +73,9 @@ export function startCaptionObserver(
     const lines = context.active && !context.isAd && !context.captionsOff
       ? youtube
         ? pickCaptionLines(document, YOUTUBE_CAPTION_SELECTORS, { layerSelector: YOUTUBE_CAPTION_LAYER_SELECTOR })
-        : pickCaptionLines(document, CAPTION_TEXT_SELECTORS)
+        : netflix
+          ? pickCaptionLines(document, NETFLIX_CAPTION_SELECTORS, { layerSelector: NETFLIX_CAPTION_LAYER_SELECTOR })
+          : pickCaptionLines(document, CAPTION_TEXT_SELECTORS)
       : [];
     const text = lines.join(' ') || null;
     if (text !== last || !previous || Object.keys(context).some(
