@@ -77,6 +77,8 @@ export interface Overlay {
   setPlaying(playing: boolean): void;
   /** 字幕下の字幕リスト開閉ボタンの点灯を、字幕リストの開閉状態に合わせる（true＝開いている）。 */
   setTranscriptOpen(open: boolean): void;
+  /** 表示中の字幕と操作ボタンをまとめて囲むビューポート座標。何も出ていなければ null。字幕リストのポップアップを被せないため。 */
+  occupiedRect(): DOMRect | null;
   syncMount(): void;
   destroy(): void;
 }
@@ -1114,6 +1116,19 @@ export function createOverlay(callbacks: OverlayCallbacks, options: OverlayOptio
     hidePopup: () => hidePopup(),
     setPlaying,
     setTranscriptOpen,
+    occupiedRect: () => {
+      const rects = [subtitle, posControls, rewindBar]
+        .map((el) => el.getBoundingClientRect())
+        .filter((r) => r.width > 0 && r.height > 0); // 隠れている要素は大きさが 0 になる
+      if (rects.length === 0) return null;
+      const left = Math.min(...rects.map((r) => r.left));
+      const top = Math.min(...rects.map((r) => r.top));
+      return new DOMRect(
+        left, top,
+        Math.max(...rects.map((r) => r.right)) - left,
+        Math.max(...rects.map((r) => r.bottom)) - top,
+      );
+    },
     syncMount: attach,
     destroy,
   };

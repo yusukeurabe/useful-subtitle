@@ -85,6 +85,11 @@ export interface TranscriptPanelCallbacks {
   onHoverEnd?: (opts: { resume: boolean }) => void;
   /** パネルが開いた／閉じたとき（Close・☰・toggleOpen のどれでも）。字幕下の開閉ボタンの点灯用。 */
   onOpenChange?: (open: boolean) => void;
+  /**
+   * 単語ポップアップを重ねたくない領域（動画上の字幕と操作ボタン）のビューポート座標。無ければ null。
+   * 位置を決めるたびに聞き直す（字幕の行数や位置の変化に追従するため）。
+   */
+  getAvoidRect?: () => DOMRect | null;
 }
 
 export interface TranscriptPanel {
@@ -135,6 +140,38 @@ export function activeRowOffscreen(
   return null;
 }
 
+/** 字幕を避けて置くとき、これより低くしか取れないなら避けるのをあきらめる（読めないほど小さくしない）。 */
+const MIN_AVOID_POPUP_HEIGHT = 120;
+
+/**
+ * 単語ポップアップの縦位置と高さを、避けたい領域（動画上の字幕）に重ならないよう決める純粋関数。
+ * 横に重ならない・もともと縦に重ならないときは動かさない。重なるなら、領域の上と下のうち
+ * 入る側（両方入るなら移動が小さい側）へ置く。どちらにも入らなければ広い側に高さを詰める。
+ */
+export function avoidVertically(
+  box: { left: number; top: number; width: number; height: number },
+  avoid: { left: number; top: number; right: number; bottom: number } | null,
+  viewportHeight: number,
+  margin: number,
+): { top: number; height: number } {
+  const { left, top, width, height } = box;
+  const keep = { top, height };
+  if (!avoid || left >= avoid.right + margin || left + width <= avoid.left - margin) return keep;
+  if (top >= avoid.bottom + margin || top + height <= avoid.top - margin) return keep;
+  const spaceAbove = avoid.top - margin * 2;
+  const spaceBelow = viewportHeight - avoid.bottom - margin * 2;
+  const aboveTop = avoid.top - margin - height;
+  const belowTop = avoid.bottom + margin;
+  const fitsAbove = height <= spaceAbove;
+  const fitsBelow = height <= spaceBelow;
+  if (fitsAbove && (!fitsBelow || top - aboveTop <= belowTop - top)) return { top: aboveTop, height };
+  if (fitsBelow) return { top: belowTop, height };
+  if (Math.max(spaceAbove, spaceBelow) < MIN_AVOID_POPUP_HEIGHT) return keep;
+  return spaceAbove >= spaceBelow
+    ? { top: margin, height: spaceAbove }
+    : { top: belowTop, height: spaceBelow };
+}
+
 export interface ReopenPosition {
   left: number;
   top: number;
@@ -178,6 +215,9 @@ function saveReopenPosition(pos: ReopenPosition): void {
     // 保存できなくてもこのページ内では動かした位置のまま使える。
   }
 }
+
+/** 字幕（overlay）のホストと同じ重なり順。単語ポップアップを開いている間だけ 1 つ上げて、字幕より手前に出す。 */
+const HOST_Z_INDEX = 2147483000;
 
 const STYLES = `
 .host {
@@ -391,7 +431,7 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
   host.id = 'useful-subtitle-transcript';
   // 外側ホストにも最前面の z-index を置く。これが無いと再生本編で Prime Video の
   // プレイヤー（全面・高 z-index）に重なられ、履歴パネルが裏へ隠れてしまう。
-  host.style.cssText = 'position:fixed;inset:0 0 0 auto;pointer-events:none;z-index:2147483000;';
+  host.style.cssText = `position:fixed;inset:0 0 0 auto;pointer-events:none;z-index:${HOST_Z_INDEX};`;
   // 映像の上に重なる Prime Video と Netflix は見た目を変える（:host([data-site="prime"]) のスタイルが効く）。
   shieldFromNetflixPlayer(host);
   if (!isYouTube()) host.dataset.site = 'prime';
@@ -703,6 +743,7 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
     if (hoverPopup) {
       hoverPopup.remove();
       hoverPopup = null;
+      host.style.zIndex = String(HOST_Z_INDEX);
       // パネルの外で開いていたポップアップが閉じたら、そこでホバー終了（一時停止の解除）。
       if (!inPanel) cb.onHoverEnd?.({ resume });
     }
@@ -729,7 +770,12 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
     // パネルは右端なのでカードは行の左側へ開く。入らなければ左端にクランプ。
     let left = r.left - pw - margin;
     if (left < margin) left = margin;
-    const top = Math.max(margin, Math.min(r.top, window.innerHeight - ph - margin));
+    const wanted = Math.max(margin, Math.min(r.top, window.innerHeight - ph - margin));
+    // 動画上の字幕にかかるときは、字幕の上か下へずらす（字幕を読みながら解説を読めるように）。
+    const { top, height } = avoidVertically(
+      { left, top: wanted, width: pw, height: ph }, cb.getAvoidRect?.() ?? null, window.innerHeight, margin,
+    );
+    if (height !== ph) hoverPopup.style.height = `${height}px`;
     hoverPopup.style.left = `${left}px`;
     hoverPopup.style.top = `${top}px`;
   };
@@ -1007,6 +1053,7 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
       });
       hoverPopup.addEventListener('mouseleave', scheduleClose);
       shadow.appendChild(hoverPopup);
+      host.style.zIndex = String(HOST_Z_INDEX + 1);
     }
 
     let wordRes: TranscriptWordMeaning | null = null;
