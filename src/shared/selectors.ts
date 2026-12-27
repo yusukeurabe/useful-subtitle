@@ -52,7 +52,7 @@ export const YOUTUBE_CAPTION_LAYER_SELECTOR = '.caption-window';
 export const YOUTUBE_VIDEO_SELECTOR = '#movie_player video.html5-main-video';
 
 /**
- * Netflix の文字の字幕。1 要素が画面上の 1 か所ぶんで、中の改行は <br>。
+ * Netflix の文字の字幕。1 枚の字幕でも、画面の行ごとに別の要素で描かれることがある。要素の中の改行は <br>。
  * 画像で描かれる字幕（一部の言語）は文字を読めないので対象にせず、標準の表示のまま残す。
  */
 export const NETFLIX_CAPTION_SELECTORS: readonly string[] = [

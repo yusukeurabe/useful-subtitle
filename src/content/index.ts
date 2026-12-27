@@ -29,7 +29,8 @@ async function main(): Promise<void> {
   const settings = await getSettings();
   const youtube = isYouTube();
   // 動画 ID が URL で分かり、ページを読み込み直さずに動画が切り替わるサイト（YouTube・Netflix）。
-  const idSite = youtube || isNetflix();
+  const netflix = isNetflix();
+  const idSite = youtube || netflix;
   let generation = 0;
   const notifyContextChanged = (): void => {
     try {
@@ -106,7 +107,7 @@ async function main(): Promise<void> {
   // 履歴パネル。消去ボタン（onClearHistory）は履歴の全消去＋記録位置の初期化を束ねる。
   // 押下後に再生された字幕からまた記録が始まる。panel 自身を参照するので let で先に宣言する。
   let panel: TranscriptPanel | null = null;
-  // いま画面に出ている字幕（Prime の字幕要素ごと）。出続けている字幕を、隣に次の字幕が
+  // いま画面に出ている字幕（Prime・Netflix の字幕要素ごと）。出続けている字幕を、隣に次の字幕が
   // 出たときにもう一度記録しないため、新しく出た字幕だけを履歴へ回す。
   let shownLines: readonly string[] = [];
   const clearHistory = (): void => {
@@ -312,8 +313,10 @@ async function main(): Promise<void> {
     const lines = rawLines ?? [raw];
     const previousLines = shownLines;
     shownLines = lines;
-    const freshLines = lines
-      .filter((line) => !previousLines.includes(line))
+    // Netflix は1枚の字幕を画面の行ごとに別の要素で描くので、同時に出た行は1行にまとめ、
+    // 動画上の字幕とリストの行（再生中の印・クリック・和訳の単位）を揃える。
+    const newLines = lines.filter((line) => !previousLines.includes(line));
+    const freshLines = (netflix && newLines.length > 1 ? [newLines.join(' ')] : newLines)
       .map((line) => (settings.truecaseSubtitle ? toTrueCase(line) : line));
     const entries = !panel || text === resumedText ? []
       : youtube ? [rollingRecorder.record(text, videoTime)].filter((e) => e !== null)

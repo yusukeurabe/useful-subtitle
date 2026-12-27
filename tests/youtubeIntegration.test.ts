@@ -444,3 +444,50 @@ it('translates at most a couple of split Prime rows per caption update', async (
   expect([...translated].sort()).toEqual([lines.join(' '), 'LINE ONE.', 'LINE TWO.'].sort());
   emit(null, context, []);
 });
+
+it('keeps a Netflix caption drawn as one element per screen line in one history row that follows playback (regression)', async () => {
+  vi.stubGlobal('location', new URL('https://www.netflix.com/watch/100'));
+  document.body.innerHTML = '<div class="watch-video"><video></video></div>';
+  const video = document.querySelector('video')!;
+  mocks.request.mockReturnValue(new Promise(() => {}));
+  await chrome.storage.local.set({ truecaseSubtitle: false, dualSubtitle: true });
+  const { createTranscriptPanel } = await vi.importActual<typeof import('../src/content/transcriptPanel')>('../src/content/transcriptPanel');
+  mocks.createPanel.mockImplementation(createTranscriptPanel);
+  await import('../src/content/index'); await Promise.resolve();
+  const emit = mocks.observe.mock.calls[0][0] as (text: string | null, context: CaptionContext, lines: string[]) => void;
+  const context = { contentId: 'netflix:100', active: true, isAd: false, captionsOff: false, player: null };
+  const show = (time: number, lines: string[]): void => {
+    video.currentTime = time;
+    emit(lines.join(' ') || null, context, lines);
+  };
+  const shadow = document.getElementById('useful-subtitle-transcript')!.shadowRoot!;
+  const rows = (): (string | null)[] => [...shadow.querySelectorAll('.row .en')].map((el) => el.textContent);
+  const active = (): (string | null)[] => [...shadow.querySelectorAll('.row.active .en')].map((el) => el.textContent);
+  const first = "Fine, I'm just glad I didn't give her my secret ingredient.";
+  const second = 'Out of curiosity, what is your secret ingredient?';
+
+  show(10, ["Fine, I'm just glad I didn't", 'give her my secret ingredient.']);
+  expect(rows()).toEqual([first]);
+  expect(active()).toEqual([first]);
+  // The row uses the on-screen translation, so nothing is translated in halves.
+  expect(mocks.request.mock.calls.map(([req]) => req.text)).toEqual([first]);
+
+  show(12, []);
+  show(13, ['Out of curiosity,', 'what is your secret ingredient?']);
+  expect(active()).toEqual([second]);
+
+  // A caption that appears beside one still on screen is recorded alone.
+  show(15, ['Out of curiosity,', 'what is your secret ingredient?', 'Lizard.']);
+  expect(rows()).toEqual([first, second, 'Lizard.']);
+
+  // Rewinding moves the mark back without adding rows.
+  show(15.5, []);
+  video.currentTime = 10;
+  video.dispatchEvent(new Event('seeking'));
+  video.dispatchEvent(new Event('seeked'));
+  show(10, ["Fine, I'm just glad I didn't", 'give her my secret ingredient.']);
+  expect(active()).toEqual([first]);
+  expect(rows()).toHaveLength(3);
+  show(16, []);
+  document.getElementById('useful-subtitle-transcript')!.remove();
+});
