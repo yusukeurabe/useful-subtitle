@@ -1,3 +1,4 @@
+import { hasDroppedGApostrophe } from './droppedG';
 import { LETTERS } from './letters';
 
 export interface Token {
@@ -14,6 +15,8 @@ const DOTTED_RE = String.raw`(?<![${LETTERS}])(?:[A-Za-z]{1,2}\.)+[A-Za-z]{1,2}\
 const PLAIN_RE = String.raw`[${LETTERS}]+(?:['’\-&][${LETTERS}]+)*`;
 const WORD_RE = new RegExp(`${DOTTED_RE}|${PLAIN_RE}`, 'g');
 
+// 語末の ' は、-ing の g を落とした形（traipsin'）のときだけ語に含める（それ以外は閉じ引用符とみなす）。
+
 /**
  * 字幕一文を「単語」と「それ以外（空白・記号）」のトークン列に分解する。
  * tokens を text 連結すると必ず元の文字列に戻る（描画時に欠落させないため）。
@@ -24,8 +27,9 @@ export function tokenizeLine(line: string): Token[] {
   for (const m of line.matchAll(WORD_RE)) {
     const start = m.index;
     if (start > last) tokens.push({ text: line.slice(last, start), isWord: false });
-    tokens.push({ text: m[0], isWord: true });
     last = start + m[0].length;
+    if (hasDroppedGApostrophe(line, start, last)) last++;
+    tokens.push({ text: line.slice(start, last), isWord: true });
   }
   if (last < line.length) tokens.push({ text: line.slice(last), isWord: false });
   return tokens;

@@ -546,6 +546,19 @@ describe('createTranscriptPanel — 単語ホバーで2段ポップアップ（�
     expect(plays).toEqual([['Break', 'https://x/break.mp3']]);
   });
 
+  it("字幕リストの traipsin' は1語で出て、リンクは traipsing のページに向く", async () => {
+    panel = createTranscriptPanel({
+      onSeek: () => {},
+      onExplainWord: async () => ({ ok: true, senses: [], explanation: '' }),
+    });
+    panel.append({ id: 1, english: "traipsin' around", videoTime: 1 });
+    const word = wordsOf(rowsOf()[0])[0];
+    expect(word.textContent).toBe("traipsin'");
+    word.dispatchEvent(new Event('mouseenter'));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(popup()!.querySelector<HTMLAnchorElement>('a.hp-link')!.href).toMatch(/\/english\/traipsing$/);
+  });
+
   it('ホバーポップアップに単語の Cambridge 英英辞典へのリンクが新しいタブで開く形で出る', async () => {
     panel = createTranscriptPanel({
       onSeek: () => {},
