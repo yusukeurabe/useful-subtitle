@@ -1,4 +1,5 @@
 import { findNewBuild } from '../shared/diskVersion';
+import { answerHoldQueries } from '../shared/holdPlayback';
 import { findOpenPages, reloadStoppedTabs, type OpenPages } from '../shared/presence';
 
 const ALARM = 'self-update';
@@ -69,6 +70,7 @@ export function startSelfUpdate(): void {
     checking = true;
     void checkSelfUpdate(deps).catch(() => {}).finally(() => { checking = false; });
   };
+  answerHoldQueries();
   void restoreTabs().catch(() => {});
   chrome.alarms.onAlarm.addListener((alarm) => {
     if (alarm.name === ALARM) check();

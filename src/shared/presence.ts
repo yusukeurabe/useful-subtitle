@@ -1,3 +1,5 @@
+import { holdTab } from './holdPlayback';
+
 /**
  * 開いている動画ページ・設定画面が、いま拡張機能を読み込み直してよい状態かを background に答える。
  * 読み込み直すと、開いている動画ページの字幕機能はページを再読み込みするまで止まり、設定画面は閉じる。
@@ -59,10 +61,14 @@ export async function findOpenPages(): Promise<OpenPages> {
   return { busy: answers.includes('busy'), idleTabs: ids.filter((_, i) => answers[i] === 'idle') };
 }
 
-/** 読み込み直しで字幕機能が止まったタブを再読み込みする。新しい版がもう動いているタブは触らない。 */
+/**
+ * 読み込み直しで字幕機能が止まったタブを再読み込みする。新しい版がもう動いているタブは触らない。
+ * 再生していなかったタブなので、サイトの自動再生で勝手に始まらないようにする。
+ */
 export async function reloadStoppedTabs(ids: number[]): Promise<void> {
   await Promise.all(ids.map(async (id) => {
     if ((await ask(id)) !== 'none') return;
+    holdTab(id);
     await chrome.tabs.reload(id).catch(() => {}); // 設定画面など、もう閉じたタブ
   }));
 }
