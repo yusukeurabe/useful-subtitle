@@ -16,6 +16,7 @@ Useful Subtitle は、Prime Video・YouTube・Netflix の英語字幕を翻訳�
 
 - 「字幕一文の日本語訳も併記」が ON の間は、表示された字幕を自動で送ります。
 - Claude サブスク方式では、利用者が自分の Mac に登録した接続プログラムと Claude Code を経由して Anthropic へ送ります。
+- YouTube の自動字幕では、プレイヤーが読み込んだ字幕データを、同じ URL で YouTube からもう一度読み込みます。
 - 発音の音声は、Cambridge Dictionary、dictionaryapi.dev、Google（gstatic.com）から読み込みます。
 - どの送り先にも、通信に伴って IP アドレスなどが伝わります。送り先での扱いは、各サービスの規約とプライバシーポリシーに従います。
 - 開発者のサーバーはなく、開発者がこれらの情報を受け取ることはありません。
