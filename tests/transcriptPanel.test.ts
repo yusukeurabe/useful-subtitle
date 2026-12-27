@@ -2,6 +2,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   activeRowOffscreen,
+  avoidVertically,
   clampReopenPosition,
   createTranscriptPanel,
   nextFollowState,
@@ -2130,5 +2131,46 @@ describe('createTranscriptPanel — ログインし直しのエラーに「ブ�
     expect(onLogin).toHaveBeenCalledTimes(2);
     expect(onExplain).toHaveBeenCalledTimes(2);
     expect(meaning().querySelector('.rm-trans')!.textContent).toBe('取り直した和訳');
+  });
+});
+
+describe('字幕リストの単語ポップアップを動画上の字幕に重ねない', () => {
+  const box = { left: 300, top: 200, width: 320, height: 300 };
+  const rect = (top: number, bottom: number) => ({ left: 100, right: 500, top, bottom });
+
+  it('避ける領域が無い・横や縦に重ならないときは動かさない', () => {
+    const keep = { top: 200, height: 300 };
+    expect(avoidVertically(box, null, 1000, 8)).toEqual(keep);
+    expect(avoidVertically(box, { ...rect(300, 400), right: 290 }, 1000, 8)).toEqual(keep);
+    expect(avoidVertically(box, rect(600, 700), 1000, 8)).toEqual(keep);
+  });
+
+  it('重なるときは字幕の上へ、上に入らなければ下へ置く', () => {
+    expect(avoidVertically(box, rect(450, 550), 1000, 8)).toEqual({ top: 142, height: 300 });
+    expect(avoidVertically(box, rect(250, 350), 1000, 8)).toEqual({ top: 358, height: 300 });
+  });
+
+  it('上下どちらにも入らなければ広い側に高さを詰め、狭すぎるときは元の位置のまま', () => {
+    expect(avoidVertically(box, rect(250, 350), 500, 8)).toEqual({ top: 8, height: 234 });
+    expect(avoidVertically(box, rect(120, 420), 500, 8)).toEqual({ top: 200, height: 300 });
+  });
+
+  it('ポップアップを開いている間だけ、字幕より手前の重なり順にする', async () => {
+    vi.useFakeTimers();
+    document.body.replaceChildren();
+    const panel = createTranscriptPanel({
+      onSeek: () => {},
+      onExplain: async () => ({ ok: true, translation: '訳', explanation: '' }),
+    });
+    try {
+      const host = document.getElementById(HOST_ID)!;
+      const base = Number(host.style.zIndex);
+      panel.append({ id: 1, english: 'Hello', videoTime: 1 });
+      wordsOf(host.shadowRoot!.querySelector<HTMLDivElement>('.row')!)[0].dispatchEvent(new Event('mouseenter'));
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(Number(host.style.zIndex)).toBe(base + 1);
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      expect(Number(host.style.zIndex)).toBe(base);
+    } finally { panel.destroy(); vi.useRealTimers(); }
   });
 });

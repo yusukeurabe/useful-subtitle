@@ -157,6 +157,8 @@ async function main(): Promise<void> {
         onHoverEnd: (opts) => hoverPause?.end(opts),
         // 開閉のたびに、字幕下の開閉ボタンの点灯を合わせる。
         onOpenChange: (open) => overlay.setTranscriptOpen(open),
+        // リストの単語ポップアップを、動画上の字幕と操作ボタンに重ねない。
+        getAvoidRect: () => overlay.occupiedRect(),
       })
     : null;
   panel?.setVisible(!idSite);
