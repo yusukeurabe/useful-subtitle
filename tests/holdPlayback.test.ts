@@ -132,9 +132,19 @@ describe('目印のあるページ', () => {
   it('autoplay 属性は、再生が始まる前に外す', () => {
     mark();
     blockPlaybackIfMarked();
-    video.autoplay = true;
+    video.setAttribute('autoplay', '');
     video.dispatchEvent(new Event('loadstart'));
     expect(video.autoplay).toBe(false);
+  });
+  it('ページに付ける前の video の autoplay も断り、操作の後は通す', () => {
+    mark();
+    blockPlaybackIfMarked();
+    const detached = document.createElement('video');
+    detached.autoplay = true;
+    expect(detached.autoplay).toBe(false);
+    act('pointerdown');
+    detached.autoplay = true;
+    expect(detached.autoplay).toBe(true);
   });
   it('動画以外（単語の発音など）の再生は断らない', async () => {
     mark();
