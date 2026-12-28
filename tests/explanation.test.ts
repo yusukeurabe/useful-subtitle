@@ -11,6 +11,8 @@ describe('parseExplanation', () => {
     expect(def('Cambridge候補を用いる')).toBeUndefined();
     expect(def('(of a person) to act badly')).toBe('(of a person) to act badly');
     expect(def('shame')).toBe('shame');
+    expect(def('3')).toBeUndefined();
+    expect(def('（３）')).toBeUndefined();
   });
 
   it('「原形: soil」の行を読み取り、品詞行・説明からは除く', () => {

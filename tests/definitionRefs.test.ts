@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { applyGrammarCodes, numberDefinitions, resolveDefinitionRefs } from '../src/shared/definitionRefs';
+import { applyGrammarCodes, numberDefinitions, resolveDefinitionRefs, hasUnresolvedNumber } from '../src/shared/definitionRefs';
 
 const GROUPS = [
   { pos: 'adjective', defs: ['in a series of amounts', 'happening gradually, in a series of small amounts'] },
@@ -117,6 +117,27 @@ describe('resolveDefinitionRefs', () => {
     expect(resolveDefinitionRefs('V[T]: 辱める | 候補[1]は合わないため: to bring shame on', c)).toBe('V[T]: 辱める | to bring shame on');
     const expl = '説明: a | 候補[2]の話';
     expect(resolveDefinitionRefs(expl, c)).toBe(expl);
+  });
+
+  it('角括弧の無い番号も原文にする（pickle で「3」がそのまま出た）', () => {
+    const c = numberDefinitions([
+      { pos: 'noun', defs: ['a small cucumber', 'a type of sauce', 'a difficult situation'] },
+      { pos: 'verb', defs: ['to preserve food in vinegar'] },
+    ]);
+    for (const ref of ['3', '３', '(3)', '（3）', '3.', '#3', '3, 1', '3: a hard situation', '3. a hard situation']) {
+      expect(resolveDefinitionRefs(`N[C/U]: 苦境・窮地 | ${ref}`, c)).toBe('N[C/U]: 苦境・窮地 | a difficult situation');
+    }
+    expect(resolveDefinitionRefs('N[C/U]: 苦境 | 9', c)).toBe('N[C/U]: 苦境');
+    expect(resolveDefinitionRefs('N[C/U]: 苦境 | 4', c)).toBe('N[C/U]: 苦境');
+    for (const line of ['N[C]: 三人組 | 3 people who do something together', 'N[C]: 長さ | 3.5 metres of cloth', '説明: a | 3']) {
+      expect(resolveDefinitionRefs(line, c)).toBe(line);
+    }
+  });
+
+  it('番号のまま残った応答を見分ける（説明行は見ない）', () => {
+    expect(hasUnresolvedNumber('N[C/U]: 苦境 | 3\n説明: x')).toBe(true);
+    expect(hasUnresolvedNumber('N[C/U]: 苦境 | a difficult situation\n説明: x | 3')).toBe(false);
+    expect(hasUnresolvedNumber('N[C]: 三人組 | 3 people\n説明: x')).toBe(false);
   });
 
   it('候補が無ければ何もしない', () => {

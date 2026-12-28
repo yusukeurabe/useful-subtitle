@@ -281,6 +281,24 @@ describe('handleRequest', () => {
     expect(stored).toBe(expected);
   });
 
+  it('番号のまま保存されていた解説は、AI に聞き直さずに辞書の原文に直して保存し直す', async () => {
+    const callAi = vi.fn(async () => 'x');
+    const setCached = vi.fn(async () => {});
+    const cached = 'N[C/U]: 苦境・窮地 | 2\n説明: x';
+    const run = (definitions?: { pos: string; defs: string[] }[]) =>
+      handleRequest(
+        { type: 'explainSelection', selection: 'pickle', context: "We're in a pickle." },
+        deps({ getCached: async () => cached, setCached, callAi, getWordInfo: async () => ({ ipa: null, audioUrl: null, definitions }) }),
+      );
+    // 辞書から定義が取れないときは、保存を書き換えずにそのまま返す。
+    expect(await run()).toEqual({ ok: true, text: cached });
+    expect(setCached).not.toHaveBeenCalled();
+    const text = 'N[C/U]: 苦境・窮地 | a difficult situation\n説明: x';
+    expect(await run([{ pos: 'noun', defs: ['a small cucumber', 'a difficult situation'] }])).toEqual({ ok: true, text });
+    expect(setCached).toHaveBeenCalledWith(expect.any(String), text);
+    expect(callAi).not.toHaveBeenCalled();
+  });
+
   it('名詞・動詞の品詞コードを Cambridge の文法コード（C/U・I/T）にしてから保存して返す', async () => {
     let stored = '';
     const res = await handleRequest(

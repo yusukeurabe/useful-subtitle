@@ -194,7 +194,7 @@ const JAPANESE_RUN = /[\u3000-\u30ff\u3400-\u9fff\uff00-\uffef]+/;
  * 英語の定義から、AI が書き足した作業メモを取り除く
  * （disgrace で「Cambridge候補[3]を用いる: to make people stop …」と出た）。
  * 番号があればその後ろだけを、日本語が混ざっていれば最も長い英語の部分だけを使う。
- * 英語の定義が残らなければ ''。保存済みの応答にも効くよう、表示のための読み取りで使う。
+ * 英語の定義が残らなければ（番号の「3」だけのときも）''。保存済みの応答にも効くよう、表示のための読み取りで使う。
  */
 export function cleanDefinition(raw: string): string {
   const ref = raw.match(DEFINITION_NUMBER);
@@ -208,6 +208,7 @@ export function cleanDefinition(raw: string): string {
     // 「Cambridge」のような1語の切れ端は定義ではない。
     if (!/[A-Za-z]\S*\s+\S*[A-Za-z]/.test(text)) return '';
   }
+  if (!/[A-Za-z]/.test(text)) return '';
   return (text === raw ? text : text.replace(/^[\s:;,.)\]>=–—-]+/, '')).trim();
 }
 
