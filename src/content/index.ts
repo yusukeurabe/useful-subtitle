@@ -258,7 +258,7 @@ async function main(): Promise<void> {
   let previousId = '';
   let wasActive = true;
 
-  startCaptionObserver((raw, context, rawLines) => {
+  startCaptionObserver((raw, context, rawLines, chunkStart) => {
     overlay.syncMount();
     panel?.setVisible(context.active && !context.isAd);
     // ページ離脱・広告開始でも進行中の翻訳を無効化する。履歴は動画 ID 変更時だけ消す。
@@ -303,7 +303,8 @@ async function main(): Promise<void> {
     currentLineTime = videoTime;
     timeline.add(text, videoTime);
     // ▶の戻り先は、この字幕の続きなら最初に出た時刻を引き継いだ「字幕の頭」。
-    overlay.renderLine(text, tokenizeLine(text), lineStart.show(text, videoTime));
+    const start = lineStart.show(text, videoTime);
+    overlay.renderLine(text, tokenizeLine(text), chunkStart ?? start);
     syncPlayToggle();
 
     // 巻き戻して記録済み範囲を再生し直している間は履歴へ重複記録しない。
@@ -320,6 +321,8 @@ async function main(): Promise<void> {
       .map((line) => (settings.truecaseSubtitle ? toTrueCase(line) : line));
     const entries = !panel || text === resumedText ? []
       : youtube ? [rollingRecorder.record(text, videoTime)].filter((e) => e !== null)
+        // かたまりの途中へ飛んで来ても、行のクリックはかたまりの頭へ戻す。
+        .map((entry) => ({ ...entry, videoTime: Math.min(chunkStart ?? Infinity, entry.videoTime) }))
         : recorder.recordLines(videoTime, freshLines).map((english) => ({ id: ++entryId, english, videoTime }));
     // 画面の字幕と同じ文の行は、画面用の訳をそのまま使う。別の行（同時に出た字幕）は個別に訳す。
     const recordedId = entries.find((e) => e.english === text)?.id ?? null;
