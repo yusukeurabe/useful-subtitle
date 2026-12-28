@@ -1,5 +1,5 @@
 import { findNewBuild } from '../shared/diskVersion';
-import { answerHoldQueries } from '../shared/holdPlayback';
+import { answerHoldQueries, markTabs } from '../shared/holdPlayback';
 import { findOpenPages, reloadStoppedTabs, type OpenPages } from '../shared/presence';
 
 const ALARM = 'self-update';
@@ -60,7 +60,10 @@ export function startSelfUpdate(): void {
     },
     getAttempt: async () => (await chrome.storage.local.get(ATTEMPT_KEY))[ATTEMPT_KEY] as string | undefined,
     setAttempt: (version) => chrome.storage.local.set({ [ATTEMPT_KEY]: version }),
-    rememberTabs: (ids) => chrome.storage.local.set({ [TABS_KEY]: { ids, at: Date.now() } }),
+    rememberTabs: async (ids) => {
+      await markTabs(ids);
+      await chrome.storage.local.set({ [TABS_KEY]: { ids, at: Date.now() } });
+    },
     reload: () => chrome.runtime.reload(),
   };
   // 確認が重なって二重に切り替えないよう、終わるまで次を始めない。

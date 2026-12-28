@@ -20,7 +20,10 @@ const entryPoints = {
   options: resolve(root, 'src/options/options.ts'),
   offscreen: resolve(root, 'src/offscreen/index.ts'),
   // 自動更新の後の再生を止める処理。ストア版は自分で更新しないので入れない。
-  ...(store ? {} : { holdPlayback: resolve(root, 'src/holdPlayback/index.ts') }),
+  ...(store ? {} : {
+    holdPlayback: resolve(root, 'src/holdPlayback/index.ts'),
+    holdPlaybackPage: resolve(root, 'src/holdPlaybackPage/index.ts'),
+  }),
 };
 
 /** ビルド番号の保存先（Git 管理外）。dist/ はビルドのたびに消すので別に置く。 */
@@ -50,7 +53,7 @@ async function writeManifest() {
   if (store) {
     // 自分で読み込み直すのはフォルダから読み込んだ版だけ。ストア版は Chrome が更新する。
     manifest.permissions = manifest.permissions.filter((p) => p !== 'alarms');
-    manifest.content_scripts = manifest.content_scripts.filter((s) => !s.js.includes('holdPlayback.js'));
+    manifest.content_scripts = manifest.content_scripts.filter((s) => !s.js.some((f) => f.startsWith('holdPlayback')));
     await writeFile(resolve(outdir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
     return;
   }

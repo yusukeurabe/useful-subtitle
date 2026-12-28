@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { SETTLE_MS, answerHoldQueries, holdPlaybackAfterUpdate, holdTab } from '../src/shared/holdPlayback';
+import { MARK_VALID_MS, SETTLE_MS, answerHoldQueries, answerMarkRequests, blockPlaybackIfMarked, holdPlaybackAfterUpdate, holdTab, markTabs } from '../src/shared/holdPlayback';
 
 let video: HTMLVideoElement;
 let paused: boolean;
@@ -104,5 +104,80 @@ describe('answerHoldQueries', () => {
     expect(ask(8)).toEqual({ hold: false });
     expect(ask(7)).toEqual({ hold: true });
     expect(ask(7)).toEqual({ hold: false }); // 次に自分で再読み込みしたとき
+  });
+});
+
+describe('目印のあるページ', () => {
+  const nativePlay = HTMLMediaElement.prototype.play;
+  const realPlay = vi.fn(async () => { paused = false; });
+  const mark = (): void => {
+    let listener!: (m: unknown, s: unknown, r: (v: unknown) => void) => void;
+    Object.assign(chrome.runtime, { onMessage: { addListener: (fn: typeof listener) => { listener = fn; } } });
+    answerMarkRequests();
+    listener({ type: 'markHoldPlayback' }, null, () => {});
+  };
+  beforeEach(() => { sessionStorage.clear(); realPlay.mockClear(); HTMLMediaElement.prototype.play = realPlay; });
+  afterEach(() => { act('pointerdown'); HTMLMediaElement.prototype.play = nativePlay; });
+
+  it('play() を断り、利用者が操作したら元に戻す', async () => {
+    mark();
+    blockPlaybackIfMarked();
+    await expect(video.play()).rejects.toMatchObject({ name: 'NotAllowedError' });
+    expect(realPlay).not.toHaveBeenCalled();
+    act('pointerdown');
+    await video.play();
+    expect(paused).toBe(false);
+    expect(HTMLMediaElement.prototype.play).toBe(realPlay);
+  });
+  it('autoplay 属性は、再生が始まる前に外す', () => {
+    mark();
+    blockPlaybackIfMarked();
+    video.autoplay = true;
+    video.dispatchEvent(new Event('loadstart'));
+    expect(video.autoplay).toBe(false);
+  });
+  it('動画以外（単語の発音など）の再生は断らない', async () => {
+    mark();
+    blockPlaybackIfMarked();
+    await document.createElement('audio').play();
+    expect(realPlay).toHaveBeenCalledTimes(1);
+  });
+  it('裏のタブでは、表に出るまで見張りの期限を数えない', async () => {
+    let hidden = true;
+    const spy = vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden);
+    mark();
+    blockPlaybackIfMarked();
+    await expect(video.play()).rejects.toThrow();
+    await vi.advanceTimersByTimeAsync(SETTLE_MS * 10);
+    hidden = false;
+    document.dispatchEvent(new Event('visibilitychange'));
+    await expect(video.play()).rejects.toThrow();
+    await vi.advanceTimersByTimeAsync(SETTLE_MS);
+    await video.play();
+    expect(realPlay).toHaveBeenCalledTimes(1);
+    spy.mockRestore();
+  });
+  it('目印が無い・古いページには手を出さない', () => {
+    blockPlaybackIfMarked();
+    expect(HTMLMediaElement.prototype.play).toBe(realPlay);
+    mark();
+    vi.advanceTimersByTime(MARK_VALID_MS);
+    blockPlaybackIfMarked();
+    expect(HTMLMediaElement.prototype.play).toBe(realPlay);
+  });
+  it('目印は1回の再読み込みで消える', async () => {
+    mark();
+    reply(async () => ({ hold: true }));
+    await holdPlaybackAfterUpdate();
+    blockPlaybackIfMarked();
+    expect(HTMLMediaElement.prototype.play).toBe(realPlay);
+  });
+  it('返事をしないタブがあっても、目印の依頼を待ち続けない', async () => {
+    const sendMessage = vi.fn(() => new Promise(() => {}));
+    Object.assign(chrome, { tabs: { sendMessage } });
+    const done = markTabs([7]);
+    await vi.advanceTimersByTimeAsync(1000);
+    await done;
+    expect(sendMessage).toHaveBeenCalledWith(7, { type: 'markHoldPlayback' });
   });
 });
