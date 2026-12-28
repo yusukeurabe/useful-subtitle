@@ -129,11 +129,21 @@ export function blockPlaybackIfMarked(): void {
     return Promise.reject(new DOMException('play() was blocked after an extension update.', 'NotAllowedError'));
   };
   proto.play = blocked;
+
+  // ページに付ける前の video はイベントが document に届かず、autoplay で音だけ先に鳴る。設定そのものを断る。
+  const autoplay = Object.getOwnPropertyDescriptor(proto, 'autoplay')!;
+  const setAutoplay = function (this: HTMLMediaElement, value: boolean): void {
+    if (value && !user.signal.aborted && this instanceof HTMLVideoElement) onStopped();
+    else autoplay.set!.call(this, value);
+  };
+  Object.defineProperty(proto, 'autoplay', { ...autoplay, set: setAutoplay });
+
   user.signal.addEventListener('abort', () => {
     if (proto.play === blocked) proto.play = original;
+    if (Object.getOwnPropertyDescriptor(proto, 'autoplay')?.set === setAutoplay) Object.defineProperty(proto, 'autoplay', autoplay);
   });
 
-  // autoplay 属性による再生は play() を通らない。データが揃って始まる前に外す。
+  // HTML に書かれた autoplay 属性による再生は play() を通らない。データが揃って始まる前に外す。
   for (const type of ['loadstart', 'loadedmetadata', 'loadeddata']) {
     document.addEventListener(type, (e) => {
       if (e.target instanceof HTMLVideoElement && e.target.autoplay) {
