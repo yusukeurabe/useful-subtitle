@@ -8,7 +8,7 @@ import { makeCacheKey } from './cache';
 import { AiError, type AnthropicParams } from './aiClient';
 import { dictionaryHeadword, isSingleWord, verbBaseCandidates, type DefinitionGroup, type WordInfo } from '../shared/dictionary';
 import { parseExplanation, stripVerbBaseLine, verbBaseLine } from '../shared/explanation';
-import { applyGrammarCodes, numberDefinitions, resolveDefinitionRefs } from '../shared/definitionRefs';
+import { applyGrammarCodes, hasUnresolvedNumber, numberDefinitions, resolveDefinitionRefs } from '../shared/definitionRefs';
 import type {
   RequestMessage,
   ResponseMessage,
@@ -198,11 +198,14 @@ export async function handleRequest(
     const key = makeCacheKey(req, settings.model, settings.explanationLanguage, settings.provider);
     const cached = await deps.getCached(key);
     ensureCurrent();
-    if (cached !== undefined) {
+    const needsDictionary = req.type === 'explainSelection' && isSingleWord(req.selection);
+    // 以前の版は、角括弧の無い番号（「苦境・窮地 | 3」）を定義の原文に直さずに保存していた。
+    // その応答だけは辞書を引いて番号を原文に直す（AI には聞き直さない）。
+    const needsRepair = cached !== undefined && needsDictionary && hasUnresolvedNumber(cached);
+    if (cached !== undefined && !needsRepair) {
       return { ok: true, text: cached };
     }
 
-    const needsDictionary = req.type === 'explainSelection' && isSingleWord(req.selection);
     const dictionary = needsDictionary ? await lookupDictionary(deps, dictionaryHeadword(req.selection)) : undefined;
     ensureCurrent();
     const verbBase =
@@ -214,6 +217,14 @@ export async function handleRequest(
       ...(dictionary?.definitions ?? []),
       ...(verbBase ? verbBaseDefinitions(verbBase) : []),
     ]);
+    if (cached !== undefined) {
+      // 辞書から定義が取れなかったときは直さずに返す（番号は表示のときに除かれ、次に開いたときにまた直す）。
+      if (candidates.length === 0) return { ok: true, text: cached };
+      const repaired = resolveDefinitionRefs(cached, candidates);
+      await deps.setCached(key, repaired);
+      ensureCurrent();
+      return { ok: true, text: repaired };
+    }
     // 名詞・動詞の文法コードは、引いた語に動詞のコードが無ければ原形の動詞のものを使う。
     const grammar =
       verbBase?.info.grammar?.verb && !dictionary?.grammar?.verb
