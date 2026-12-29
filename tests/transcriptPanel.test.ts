@@ -590,6 +590,25 @@ describe('createTranscriptPanel — 単語ホバーで2段ポップアップ（�
     expect(link!.href).toBe(cambridgeUrl('strip'));
   });
 
+  it('変化形では「→ 原形」と原形の🔊を並べ、元の形の🔊も残してリンクを原形に向ける（went → go）', async () => {
+    const plays: Array<[string, string | null]> = [];
+    panel = createTranscriptPanel({
+      onSeek: () => {},
+      onExplainWord: async () => ({ ok: true, senses: [], explanation: '', verbBase: 'go' }),
+      onLookupWordInfo: async () => ({ ipa: 'went', audioUrl: 'https://x/went.mp3' }),
+      onLookupBaseWord: async (word) => ({ word, ipa: 'ɡoʊ', audioUrl: 'https://x/go.mp3' }),
+      onPlayAudio: (w, url) => plays.push([w, url]),
+    });
+    panel.append({ id: 1, english: 'We went home.', videoTime: 1 });
+    wordsOf(rowsOf()[0])[1].dispatchEvent(new Event('mouseenter'));
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(popup()!.querySelector('.hp-base')!.textContent).toBe('→go/ɡoʊ/');
+    for (const b of popup()!.querySelectorAll<HTMLButtonElement>('.hp-audio-btn')) b.click();
+    expect(plays).toEqual([['went', 'https://x/went.mp3'], ['go', 'https://x/go.mp3']]);
+    expect(popup()!.querySelector<HTMLAnchorElement>('a.hp-link')!.href).toBe(cambridgeUrl('go'));
+  });
+
   it('発音情報の取得前でも 🔊 は出ていて、押すと音源 null で再生を依頼する', async () => {
     const plays: Array<[string, string | null]> = [];
     panel = createTranscriptPanel({

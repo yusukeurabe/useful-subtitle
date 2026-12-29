@@ -17,8 +17,8 @@ export interface ParsedExplanation {
   /** 文脈に沿った説明文。 */
   explanation: string;
   /**
-   * 文脈で動詞の活用形として使われていたときの原形（soiled → soil）。
-   * 品詞行はこの動詞について書かれており、Cambridge へのリンクもこの語のページに向ける。
+   * 文脈で変化形として使われていたときの原形（soiled → soil、went → go、children → child）。
+   * 原形の音声を並べて出し、Cambridge へのリンクもこの語のページに向ける。
    */
   verbBase?: string;
 }

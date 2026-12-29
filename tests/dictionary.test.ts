@@ -6,6 +6,7 @@ import {
   isRelatedHeadword,
   inflectionBaseCandidates,
   verbBaseCandidates,
+  isInflectionBase,
   isSingleWord,
   cambridgeUrl,
   extractWordInfo,
@@ -546,6 +547,15 @@ describe('inflectionBaseCandidates', () => {
   });
 });
 
+
+describe('isInflectionBase', () => {
+  it('規則変化の原形だけを原形とみなし、綴り違いは含めない', () => {
+    for (const [w, b] of [['cats', 'cat'], ['stopped', 'stop'], ['colours', 'color']]) expect(isInflectionBase(w, b)).toBe(true);
+    for (const [w, b] of [['realise', 'realize'], ['traveller', 'traveler'], ['news', 'news'], ['strips', 'median']]) {
+      expect(isInflectionBase(w, b)).toBe(false);
+    }
+  });
+});
 
 describe('verbBaseCandidates', () => {
   it('動詞の活用形に見える語だけ原形の候補を返す', () => {

@@ -2,7 +2,7 @@ import type { Overlay, PopupAction } from './overlay';
 import type { CaptionNeighbors, ErrorResponse, Settings } from '../shared/types';
 import { pauseVideo } from './videoControl';
 import { sendRequest } from '../shared/messages';
-import { loadWordInfo } from './word';
+import { loadBaseWord, loadWordInfo } from './word';
 import { parseExplanation, parseSentenceMeaning } from '../shared/explanation';
 
 const LOGIN_LABEL = 'ブラウザでログイン';
@@ -117,6 +117,7 @@ export async function runLookup(
   if (res.ok) {
     const { senses, explanation, verbBase } = parseExplanation(res.text);
     overlay.setPopupMeaning(explanation, senses, verbBase);
+    if (verbBase) void loadBaseWord(overlay, verbBase, popupToken);
   } else {
     login.showError(res, (error, action) => overlay.setPopupError(error, action));
   }

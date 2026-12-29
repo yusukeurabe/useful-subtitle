@@ -133,6 +133,27 @@ function verbBaseRule(selection: string, verbBase: string | undefined): string {
 }
 
 /**
+ * 変化形（went・children・bigger）なら原形を「原形: go」の行で返させる。拡張機能が原形の音声とリンクを出す。
+ * left（左／leave の過去形）のように綴りだけでは決まらないので、文脈を読む AI に決めさせる。
+ */
+function baseFormRule(selection: string, verbBase: string | undefined): string {
+  if (verbBase) {
+    return (
+      `"${selection}" が文脈で名詞の複数形なら、品詞行の書き方は変えずに、` +
+      '1行目に「原形: 」に続けて単数形の1語だけを書く。\n'
+    );
+  }
+  return (
+    `"${selection}" が文脈で、綴りの違う原形から変化した形（動詞の三人称単数現在・過去形・過去分詞・-ing 形、` +
+    '名詞の複数形、形容詞・副詞の比較級・最上級）として使われているときは、' +
+    '1行目に「原形: 」に続けて原形の1語だけを書く（went なら「原形: go」、children なら「原形: child」）。' +
+    '品詞行の書き方は変えない。' +
+    '変化形でない別の語として使われているとき（「左」の left、「眼鏡」の glasses、news、形容詞の interesting）や、' +
+    'teacher・quickly のような派生語では「原形:」の行を出さない。\n'
+  );
+}
+
+/**
  * 品詞は辞書に載っているものだけにさせる。AI は文脈に引っ張られ、"$30 trillion a year
  * incremental" の incremental（辞書では形容詞のみ）を名詞 N[C/U] として返した。
  * 辞書の品詞が取れたときはそれを渡し、取れないときも文脈から品詞を作らないよう指示する。
@@ -223,9 +244,7 @@ function buildWordExplanationPrompt(
       '日本語訳を「…」などで省略しない。' +
       '日本語訳には、必ずその品詞での実際の訳語を書く。文脈で使われていない品詞でも「該当なし」「N/A」などとは書かず、辞書にある意味を訳す。' +
       '文脈で使われている品詞の行は必ず出す。\n' +
-      (verbBase
-        ? '1行目から品詞行を書き（下の「原形:」の行を書くときはその次の行から）、品詞行と説明行以外は出さない。\n'
-        : '1行目から品詞行を書き、品詞行と説明行以外は出さない。\n') +
+      '1行目から品詞行を書き（下の「原形:」の行を書くときはその次の行から）、品詞行と説明行以外は出さない。\n' +
       '\n' +
       '選択は1単語です。文脈中で慣用句や句動詞の一部として使われていても、' +
       '単語そのものとしての品詞ごとに1行、必ず「品詞コード: 日本語訳 | 英語の定義」の形' +
@@ -237,6 +256,7 @@ function buildWordExplanationPrompt(
       headwordRule(selection) +
       partOfSpeechRule(dictionaryPos, verbBase) +
       verbBaseRule(selection, verbBase) +
+      baseFormRule(selection, verbBase) +
       definitionCandidatesRule(definitionCandidates) +
       '\n' +
       `【最後に必ず1行】「説明: ${label}で、文脈に沿った意味を簡潔に（2〜4文）」。` +

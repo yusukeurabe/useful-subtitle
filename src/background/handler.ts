@@ -9,7 +9,7 @@ import {
 import type { NativeParams, NativeContext } from './nativeClient';
 import { makeCacheKey } from './cache';
 import { AiError, type AnthropicParams } from './aiClient';
-import { dictionaryHeadword, isSingleWord, verbBaseCandidates, type DefinitionGroup, type WordInfo } from '../shared/dictionary';
+import { dictionaryHeadword, isSingleWord, inflectionBaseCandidates, verbBaseCandidates, type DefinitionGroup, type WordInfo } from '../shared/dictionary';
 import { hasPlaceholderGloss, parseExplanation, stripVerbBaseLine, verbBaseLine } from '../shared/explanation';
 import { applyGrammarCodes, hasUnresolvedNumber, numberDefinitions, resolveDefinitionRefs } from '../shared/definitionRefs';
 import type {
@@ -85,6 +85,16 @@ async function lookupVerbBase(
   return undefined;
 }
 
+/**
+ * AI が「原形:」の行に書いた語を、word の原形として使ってよいか。
+ * went → go のような不規則な変化は綴りから確かめられないので、引いた語と違う1語なら受け入れる。
+ * 辞書から原形の動詞（soil）が分かっている語は規則変化なので、それか規則変化の候補に限る。
+ */
+function isAcceptableBase(word: string, base: string, verbBase: string | undefined): boolean {
+  if (!isSingleWord(base) || base === word) return false;
+  return !verbBase || base === verbBase || inflectionBaseCandidates(word).includes(base);
+}
+
 /** 原形の動詞の定義だけを、品詞に原形を添えて取り出す（"verb (soil)"）。 */
 function verbBaseDefinitions(base: { word: string; info: WordInfo }): DefinitionGroup[] {
   return (base.info.definitions ?? [])
@@ -130,6 +140,7 @@ export async function handleRequest(
       const info = await deps.getWordInfo(dictionaryHeadword(req.text));
       const res: WordInfoResponse = { ok: true, kind: 'word', ipa: info.ipa, audioUrl: info.audioUrl };
       if (info.headword) res.headword = info.headword;
+      if (info.base) res.base = info.base;
       return res;
     } catch {
       return { ok: true, kind: 'word', ipa: null, audioUrl: null };
@@ -270,9 +281,12 @@ export async function handleRequest(
     const incomplete = needsDictionary && hasPlaceholderGloss(raw);
     // AI が選んだ定義の番号を Cambridge の原文に、名詞・動詞のコード（C/U・I/T）を Cambridge の
     // 文法コードに差し替えてから保存する（辞書に無ければそのまま）。
-    // 「原形: soil」の行は、渡した原形と一致するときだけ先頭に整えて残す（content がリンク先に使う）。
+    // 「原形: go」の行は、原形とみなせるときだけ先頭に整えて残す（content が原形の音声とリンク先に使う）。
     const { text: body, verbBase: chosen } = stripVerbBaseLine(applyGrammarCodes(resolveDefinitionRefs(raw, candidates), grammar));
-    const text = verbBase && chosen === verbBase.word ? `${verbBaseLine(verbBase.word)}\n${body}` : body;
+    const text =
+      req.type === 'explainSelection' && chosen && isAcceptableBase(dictionaryHeadword(req.selection), chosen, verbBase?.word)
+        ? `${verbBaseLine(chosen)}\n${body}`
+        : body;
     // 1単語の解説で辞書が時間切れ・失敗（undefined）だったときは保存しない。一時的な遅さで
     // Cambridge の原文の無い応答が永続キャッシュに残り続けるのを防ぐ。Cambridge に載っていない
     // 単語は WordInfo が返る（undefined ではない）ので、従来どおり保存する。

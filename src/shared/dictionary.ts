@@ -33,6 +33,18 @@ export interface WordInfo {
    * Cambridge へのリンクをこの語のページに向けるため。引いた語のページをそのまま使えたときは省略。
    */
   headword?: string;
+  /**
+   * 引いた語が変化形で、Cambridge の音声が原形のものだったときの原形（cats → cat、walked → walk）。
+   * このとき ipa・audioUrl は変化形のもの（予備APIにも無ければ null）。
+   */
+  base?: BaseWord;
+}
+
+/** 原形の語と、その Cambridge の発音。 */
+export interface BaseWord {
+  word: string;
+  ipa: string | null;
+  audioUrl: string | null;
 }
 
 /** 品詞が1つ以上あるときだけ pos を付ける（空配列は持たない）。 */
@@ -184,6 +196,30 @@ export function isRelatedHeadword(word: string, target: string): boolean {
   const t = stripAccents(target.toLowerCase());
   if (w === t || isSpellingVariant(w, t)) return true;
   return inflectionBaseCandidates(w).some((base) => base === t || isSpellingVariant(base, t));
+}
+
+/**
+ * target が word の規則変化の原形か（cats → cat、colours → color）。
+ * 綴り違い（realise → realize、traveller → traveler）は原形ではないので含めない。
+ */
+export function isInflectionBase(word: string, target: string): boolean {
+  const w = stripAccents(word.toLowerCase());
+  const t = stripAccents(target.toLowerCase());
+  const bases = inflectionBaseCandidates(w);
+  if (bases.includes(t)) return true;
+  return w !== t && !isSpellingVariant(w, t) && bases.some((base) => isSpellingVariant(base, t));
+}
+
+/**
+ * extractCambridgeWordInfo が発音を取る US セクションが、どの見出し語のものか。
+ * walked のページは見出し語 walked に米音声が無く、続く見出し語 walk の音声が取れる。
+ */
+export function cambridgePronouncedWord(html: string): string | null {
+  const us = US_SECTION.exec(html);
+  if (!us) return null;
+  const heads = [...html.slice(0, us.index).matchAll(/class="hw dhw"[^>]*>([\s\S]*?)<\/span>/g)];
+  const last = heads[heads.length - 1];
+  return last ? cleanDefinition(last[1]).toLowerCase() || null : null;
 }
 
 /** 単語の見出し（成句の見出しには付かない）。 */
@@ -448,10 +484,10 @@ export function extractCambridgeWordInfo(html: string): WordInfo {
       const out = withDefinitions(withPos(info, pos), definitions);
       return grammar.noun || grammar.verb ? { ...out, grammar } : out;
     };
-    const us = extractSpanContents(html, ['us', 'dpron-i']);
+    const us = extractSpanContents(html, US_SECTION);
     if (!us) return extras({ ipa: null, audioUrl: null });
 
-    const ipa = extractSpanContents(us, ['ipa', 'dipa'])?.replace(/<[^>]*>/g, '').trim() || null;
+    const ipa = extractSpanContents(us, spanOpening(['ipa', 'dipa']))?.replace(/<[^>]*>/g, '').trim() || null;
     const src = extractCambridgeMp3Src(us);
     const audioUrl = src ? absolutizeCambridgeUrl(src) : null;
 
@@ -461,9 +497,16 @@ export function extractCambridgeWordInfo(html: string): WordInfo {
   }
 }
 
-function extractSpanContents(html: string, classes: string[]): string | null {
+function spanOpening(classes: string[]): RegExp {
   const lookaheads = classes.map((name) => `(?=(?:[^"]*\\s)?${name}(?:\\s|"))`).join('');
-  const opening = new RegExp(`<span\\s+class="${lookaheads}[^"]*"[^>]*>`, 'i').exec(html);
+  return new RegExp(`<span\\s+class="${lookaheads}[^"]*"[^>]*>`, 'i');
+}
+
+/** US 発音セクションの開始タグ。 */
+const US_SECTION = spanOpening(['us', 'dpron-i']);
+
+function extractSpanContents(html: string, tag: RegExp): string | null {
+  const opening = tag.exec(html);
   if (!opening) return null;
   const contents = html.slice(opening.index + opening[0].length);
 

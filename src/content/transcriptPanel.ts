@@ -1,6 +1,6 @@
 import { tokenizeLine } from '../shared/tokenize';
 import type { WordSense } from '../shared/explanation';
-import { cambridgeUrl, formatIpaForDisplay } from '../shared/dictionary';
+import { cambridgeUrl, formatIpaForDisplay, type BaseWord } from '../shared/dictionary';
 import { createChevronDownIcon, createChevronUpIcon, createCloseIcon, createSearchIcon, createSpeakerButton, createTrashIcon } from './icons';
 import { findMatches, stepMatch, type SearchMatch } from './transcriptSearch';
 import { isYouTube, shieldFromNetflixPlayer } from './site';
@@ -48,6 +48,8 @@ export interface TranscriptWordInfo {
   audioUrl: string | null;
   /** Cambridge で引いた見出し語が単語と違うとき（strips → strip）。リンクをその語のページに向ける。 */
   headword?: string;
+  /** 単語が変化形で、Cambridge の音声が原形のものだったときの原形とその発音（cats → cat）。 */
+  base?: BaseWord;
 }
 
 /** ホバーで取得する単語の意味（成功＝品詞別訳＋解説／失敗＝メッセージ）。 */
@@ -83,6 +85,8 @@ export interface TranscriptPanelCallbacks {
   onAskStart?: () => void;
   /** 単語にホバーしたとき、その単語の発音情報（IPA＋音源URL）を取得する。単語の横に IPA を出す。 */
   onLookupWordInfo?: (word: string) => Promise<TranscriptWordInfo>;
+  /** 解説で分かった原形（went → go）の発音を取得する。 */
+  onLookupBaseWord?: (word: string) => Promise<BaseWord>;
   /** 指定時は単語の横に 🔊 を出し、押すと発音を再生する。audioUrl は取得済みの音源（未取得なら null）。 */
   onPlayAudio?: (word: string, audioUrl: string | null) => void;
   /** ヘッダーの消去ボタンクリックで履歴を全消去する（未指定ならボタンを出さない）。 */
@@ -391,6 +395,9 @@ const STYLES = `
 .hover-popup .hp-audio-btn:hover { background: rgba(86, 156, 255, 0.15); color: #b3cdff; }
 .hover-popup .hp-audio-btn:active { background: rgba(86, 156, 255, 0.28); }
 .hover-popup .hp-ipa { color: #b9c4d6; font-size: 13px; font-family: "SF Mono", Menlo, Consolas, monospace; }
+.hover-popup .hp-base { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
+.hover-popup .hp-base-break { flex-basis: 100%; height: 0; margin-bottom: -8px; }
+.hover-popup .hp-base-arrow { color: #888; }
 .hover-popup .hp-link {
   margin-left: auto; color: #8ab4ff; text-decoration: none; font-size: 12px; line-height: 1.2;
   border: 1px solid #2f3b52; border-radius: 6px; padding: 3px 8px; white-space: nowrap;
@@ -1026,6 +1033,7 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
     wordRes: TranscriptWordMeaning | null,
     sentRes: TranscriptMeaning | null,
     info: TranscriptWordInfo | null,
+    baseWord: BaseWord | null,
     onLogin: () => void,
   ): void => {
     if (!hoverContent) return;
@@ -1057,15 +1065,51 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
         ipaEl.textContent = ipa;
         line.appendChild(ipaEl);
       }
+      // 変化形なら「→ 原形 🔊 発音記号」を続ける。文脈を読んだ解説の原形を、綴りから分かる原形より優先する。
+      const verbBase = wordRes?.ok ? wordRes.verbBase : undefined;
+      const base: BaseWord | undefined = verbBase
+        ? baseWord ?? (info?.base?.word === verbBase ? info.base : { word: verbBase, ipa: null, audioUrl: null })
+        : info?.base;
+      if (base) {
+        const baseEl = document.createElement('span');
+        baseEl.className = 'hp-base';
+        const arrow = document.createElement('span');
+        arrow.className = 'hp-base-arrow';
+        arrow.textContent = '→';
+        const baseHead = document.createElement('span');
+        baseHead.className = 'hp-word-head';
+        baseHead.textContent = base.word;
+        baseEl.append(arrow, baseHead);
+        if (cb.onPlayAudio) {
+          const play = cb.onPlayAudio;
+          const btn = createSpeakerButton('hp-audio-btn');
+          btn.title = '原形の発音を再生';
+          btn.setAttribute('aria-label', '原形の発音を再生');
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            play(base.word, base.audioUrl);
+          });
+          baseEl.appendChild(btn);
+        }
+        const baseIpa = base.ipa ? formatIpaForDisplay(base.ipa) : '';
+        if (baseIpa) {
+          const ipaEl = document.createElement('span');
+          ipaEl.className = 'hp-ipa';
+          ipaEl.textContent = baseIpa;
+          baseEl.appendChild(ipaEl);
+        }
+        const br = document.createElement('span');
+        br.className = 'hp-base-break';
+        line.append(br, baseEl);
+      }
       // 字幕上のポップアップと同じく、Cambridge 英英辞典へのリンクを行の右端に置く。
       const link = document.createElement('a');
       link.className = 'hp-link';
       link.textContent = 'Cambridge ↗';
       link.title = 'Cambridge 英英辞典で開く';
-      // 文脈で動詞の活用形（soiled → soil）として解説したときは原形の動詞のページへ。
+      // 変化形（soiled → soil、went → go）なら原形のページへ。
       // Cambridge は strips を median へ転送するなど別の語へ飛ばすことがあるので、次に辞書を引けた見出し語を優先する。
-      const verbBase = wordRes?.ok ? wordRes.verbBase : undefined;
-      link.href = cambridgeUrl(verbBase ?? info?.headword ?? word);
+      link.href = cambridgeUrl(base?.word ?? info?.headword ?? word);
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
       // 行クリック（シーク）などに伝わらないよう止める。既定動作（新しいタブ）は残す。
@@ -1141,6 +1185,7 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
     let wordRes: TranscriptWordMeaning | null = null;
     let sentRes: TranscriptMeaning | null = null;
     let info: TranscriptWordInfo | null = null;
+    let baseWord: BaseWord | null = null;
     const login = (): void => {
       const pending = startLogin();
       rerender(); // ボタンを待機表示に
@@ -1156,7 +1201,7 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
       });
     };
     const rerender = (): void => {
-      renderHoverPopup(word, wordRes, sentRes, info, login);
+      renderHoverPopup(word, wordRes, sentRes, info, baseWord, login);
       positionHoverPopup(row);
     };
     if (cb.onAsk && !keepAsk) {
@@ -1217,6 +1262,15 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
         if (seq !== hoverSeq || !hoverPopup) return; // 別単語へ移った／閉じた
         wordRes = res;
         rerender();
+        if (!res.ok || !res.verbBase || !cb.onLookupBaseWord) return;
+        void cb.onLookupBaseWord(res.verbBase).then(
+          (base) => {
+            if (seq !== hoverSeq || !hoverPopup) return;
+            baseWord = base;
+            rerender();
+          },
+          () => {},
+        );
       });
     }
     if (cb.onExplain) {

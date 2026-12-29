@@ -8,7 +8,7 @@ import { createTranscriptPanel, type TranscriptError, type TranscriptLoginResult
 import { createTranscriptRecorder, createRollingTranscriptRecorder } from './transcriptRecorder';
 import { runLookup } from './interaction';
 import { playPronunciation } from './audio';
-import { fetchWordInfo } from './word';
+import { fetchBaseWord, fetchWordInfo } from './word';
 import { findVideo, forwardVideo, pauseElement, pauseVideo, resumeVideo, rewindVideo, seekVideo, togglePlayVideo } from './videoControl';
 import type { AskResult } from './askBox';
 import { createHoverPause } from './hoverPause';
@@ -167,6 +167,7 @@ async function main(): Promise<void> {
         onAskStart: pauseForAsk,
         onLogin: login,
         onLookupWordInfo: fetchWordInfo,
+        onLookupBaseWord: fetchBaseWord,
         onPlayAudio: (word, audioUrl) => void playPronunciation(word, audioUrl),
         onClearHistory: clearHistory,
         // 履歴パネルに乗せている間も、字幕ホバーと同じ設定・仕組みで一時停止する。

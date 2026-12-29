@@ -2,7 +2,7 @@ import { isNetflix, isYouTube, netflixVideoId, shieldFromNetflixPlayer, youtubeP
 import type { Token } from '../shared/tokenize';
 import type { WordSense } from '../shared/explanation';
 import { CAPTION_TEXT_SELECTORS, NETFLIX_CAPTION_SELECTORS, YOUTUBE_CAPTION_SELECTORS } from '../shared/selectors';
-import { cambridgeUrl, formatIpaForDisplay } from '../shared/dictionary';
+import { cambridgeUrl, formatIpaForDisplay, type BaseWord } from '../shared/dictionary';
 import { createListIcon, createPauseIcon, createPlayIcon, createSpeakerButton } from './icons';
 import { isUserClick } from './userClick';
 import type { PageUse } from '../shared/presence';
@@ -84,11 +84,13 @@ export interface Overlay {
   setTranslation(state: TranslationState): void;
   openPopup(anchor: DOMRect, selection: string): number;
   isPopupCurrent(token: number): boolean;
-  /** verbBase は文脈で動詞の活用形（soiled → soil）として解説したときの原形。リンクをその語のページに向ける。 */
+  /** verbBase は文脈で動詞の活用形（soiled → soil）や複数形などとして解説したときの原形。「→ soil」と並べ、リンクをその語のページに向ける。 */
   setPopupMeaning(explanation: string, senses: WordSense[], verbBase?: string): void;
   setPopupError(message: string, action?: PopupAction): void;
   /** headword は Cambridge で引いた見出し語が選択語と違うとき（strips → strip）。リンクをその語のページに向ける。 */
-  setPopupWordInfo(ipa: string | null, audioUrl: string | null, headword?: string): void;
+  setPopupWordInfo(ipa: string | null, audioUrl: string | null, headword?: string, base?: BaseWord): void;
+  /** 解説で分かった原形の発音が届いたとき、原形の欄に反映する。 */
+  setPopupBase(base: BaseWord): void;
   /** ポップアップ下段（字幕一文の和訳＋解説）を描画する。呼ぶまでは下段を出さない。 */
   setPopupSentence(meaning: PopupSentenceMeaning): void;
   hidePopup(): void;
@@ -156,6 +158,12 @@ const STYLES = `
 .popup .head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin: 0 0 8px; }
 .popup .head .sel-word { font-weight: 700; color: #8ab4ff; overflow-wrap: anywhere; }
 .popup .head .act-link { margin-left: auto; }
+/* 変化形のときの「→ 原形 🔊 発音記号」。元の形の下の行に、Cambridge のリンクと並べる。 */
+.popup .head .base-break { flex-basis: 100%; height: 0; margin-bottom: -4px; }
+.popup .head .base { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
+.popup .head .base[hidden] { display: none; }
+.popup .head .base-arrow { color: #888; }
+.popup .head .base-word { font-weight: 700; color: #8ab4ff; overflow-wrap: anywhere; }
 .popup .senses {
   display: grid; grid-template-columns: auto 1fr; column-gap: 10px; row-gap: 2px;
   margin: 0 0 8px;
@@ -519,6 +527,8 @@ export function createOverlay(callbacks: OverlayCallbacks, options: OverlayOptio
   let popupBody: HTMLDivElement | null = null;
   let popupIpa: HTMLSpanElement | null = null;
   let popupLink: HTMLAnchorElement | null = null;
+  let popupBaseEl: HTMLSpanElement | null = null;
+  let popupBaseWord = '';
   /** 開いているポップアップのリンクを、解説が原形の動詞のページへ向けたか。 */
   let popupVerbBase = false;
   let popupSenses: HTMLDivElement | null = null;
@@ -934,6 +944,12 @@ export function createOverlay(callbacks: OverlayCallbacks, options: OverlayOptio
     popupIpa.style.display = 'none';
     head.appendChild(popupIpa);
 
+    popupBaseEl = document.createElement('span');
+    popupBaseEl.className = 'base';
+    popupBaseEl.hidden = true;
+    popupBaseWord = '';
+    head.appendChild(popupBaseEl);
+
     const link = document.createElement('a');
     link.className = 'act-link';
     link.textContent = 'Cambridge ↗';
@@ -969,11 +985,48 @@ export function createOverlay(callbacks: OverlayCallbacks, options: OverlayOptio
     return popupGeneration;
   }
 
+  /** 「→ 原形 🔊 発音記号」を出し、リンクを原形のページへ向ける。 */
+  function renderPopupBase(base: BaseWord): void {
+    if (popupLink) popupLink.href = cambridgeUrl(base.word);
+    popupBaseWord = base.word;
+    if (!popupBaseEl) return;
+    const arrow = document.createElement('span');
+    arrow.className = 'base-arrow';
+    arrow.textContent = '→';
+    const word = document.createElement('span');
+    word.className = 'base-word';
+    word.textContent = base.word;
+    const btn = createSpeakerButton('audio-btn');
+    btn.title = '原形の発音を再生';
+    btn.setAttribute('aria-label', '原形の発音を再生');
+    btn.addEventListener('click', () => callbacks.onPlayAudio(base.word, base.audioUrl));
+    popupBaseEl.replaceChildren(arrow, word, btn);
+    const display = base.ipa ? formatIpaForDisplay(base.ipa) : '';
+    if (display) {
+      const ipa = document.createElement('span');
+      ipa.className = 'ipa';
+      ipa.textContent = display;
+      popupBaseEl.appendChild(ipa);
+    }
+    if (popupBaseEl.hidden) {
+      const br = document.createElement('span');
+      br.className = 'base-break';
+      popupBaseEl.before(br);
+      popupBaseEl.hidden = false;
+    }
+  }
+
+  function setPopupBase(base: BaseWord): void {
+    renderPopupBase(base);
+    if (popupAnchor) positionPopup(popupAnchor);
+  }
+
   function setPopupMeaning(explanation: string, senses: WordSense[], verbBase?: string): void {
     popupMeasuring = false;
-    if (verbBase && popupLink) {
-      popupLink.href = cambridgeUrl(verbBase);
+    if (verbBase) {
       popupVerbBase = true;
+      // 同じ原形の発音が先に出ていれば、そのまま残す。
+      if (popupBaseWord !== verbBase) renderPopupBase({ word: verbBase, ipa: null, audioUrl: null });
     }
     if (popupBody) {
       popupBody.className = 'body';
@@ -1024,11 +1077,14 @@ export function createOverlay(callbacks: OverlayCallbacks, options: OverlayOptio
     if (popupAnchor) positionPopup(popupAnchor);
   }
 
-  function setPopupWordInfo(ipa: string | null, audioUrl: string | null, headword?: string): void {
+  function setPopupWordInfo(ipa: string | null, audioUrl: string | null, headword?: string, base?: BaseWord): void {
     popupAudioUrl = audioUrl;
     // Cambridge は strips を median へ転送するなど別の語へ飛ばすことがあるので、辞書を引けた見出し語のページへ向ける。
     // 解説が原形の動詞のページへ向けた後なら、それを優先する（発音の取得が後から届くことがある）。
-    if (headword && popupLink && !popupVerbBase) popupLink.href = cambridgeUrl(headword);
+    if (!popupVerbBase) {
+      if (headword && popupLink) popupLink.href = cambridgeUrl(headword);
+      if (base) renderPopupBase(base);
+    }
     if (!popupIpa) return;
     const display = ipa ? formatIpaForDisplay(ipa) : '';
     if (display) {
@@ -1235,6 +1291,7 @@ export function createOverlay(callbacks: OverlayCallbacks, options: OverlayOptio
     setPopupMeaning,
     setPopupError,
     setPopupWordInfo,
+    setPopupBase,
     setPopupSentence,
     hidePopup: () => hidePopup(),
     setPlaying,
