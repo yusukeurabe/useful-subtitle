@@ -33,7 +33,7 @@ export interface OverlayCallbacks {
   onTogglePlay?: () => void;
   /** 字幕下の字幕リスト開閉ボタンが押されたとき。未指定ならボタンを出さない（字幕リスト無効時）。 */
   onToggleTranscript?: () => void;
-  /** 字幕について質問されたとき。未指定なら質問欄と「質問」ボタンを出さない。 */
+  /** 字幕について質問されたとき。未指定なら質問欄と「Ask」ボタンを出さない。 */
   onAsk?: (q: OverlayQuestion) => Promise<AskResult>;
   /** 質問を書き始めたとき（書いている間に字幕が流れないよう動画を止める）。 */
   onAskStart?: () => void;
@@ -283,7 +283,7 @@ const STYLES = `
   display: inline-flex; align-items: center; justify-content: center;
 }
 .list-toggle.open { background: rgba(86, 156, 255, 0.85); }
-/* 「質問」ボタンがあるとき（.has-ask）は、上の右端の値にボタン幅 44 + すき間 6 を足す。 */
+/* 「Ask」ボタンがあるとき（.has-ask）は、上の右端の値にボタン幅 44 + すき間 6 を足す。 */
 .ask-btn { width: 44px; padding: 0; }
 .rewind-bar.has-ask { transform: translateX(calc(-100% + 206px)); }
 .rewind-bar.has-list.has-ask { transform: translateX(calc(-100% + 248px)); }
@@ -433,13 +433,13 @@ export function createOverlay(callbacks: OverlayCallbacks, options: OverlayOptio
     setTranscriptOpen(false);
     rewindBar.classList.add('has-list');
   }
-  // 「質問」ボタン。単語を選ばずに、いまの（字幕の合間なら直前の）字幕について質問する。
+  // 「Ask」ボタン。単語を選ばずに、いまの（字幕の合間なら直前の）字幕について質問する。
   let askBtn: HTMLButtonElement | null = null;
   if (callbacks.onAsk) {
     askBtn = document.createElement('button');
     askBtn.className = 'rewind-btn ask-btn';
-    askBtn.textContent = '質問';
-    askBtn.title = 'この字幕について質問する';
+    askBtn.textContent = 'Ask';
+    askBtn.title = 'Ask about this subtitle';
     askBtn.addEventListener('mousedown', (e) => e.preventDefault());
     askBtn.addEventListener('click', () => {
       // 解説を開いているときは、その質問欄をそのまま使う。

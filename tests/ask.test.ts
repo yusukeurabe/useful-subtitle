@@ -30,7 +30,7 @@ describe('createAskBox', () => {
     const ask = vi.fn(async (): Promise<AskResult> => ({ ok: true, text: '答え' }));
     const { el } = createAskBox({ ask });
     send(el, ' 質問1 ');
-    expect(el.querySelector('.ask-a')!.textContent).toBe('考え中…');
+    expect(el.querySelector('.ask-a')!.textContent).toBe('Thinking…');
     await flush();
     expect(el.querySelector('.ask-a')!.textContent).toBe('答え');
     send(el, '質問2');
@@ -109,7 +109,7 @@ describe('動画上の字幕の質問欄', () => {
   };
   afterEach(() => overlay.destroy());
 
-  it('「質問」ボタンで字幕一文への質問欄が開き、動画を止めて入力できる', async () => {
+  it('「Ask」ボタンで字幕一文への質問欄が開き、動画を止めて入力できる', async () => {
     const onAsk = vi.fn(async (): Promise<AskResult> => ({ ok: true, text: '答え' }));
     const onAskStart = vi.fn();
     setup({ onAsk, onAskStart });

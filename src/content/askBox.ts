@@ -68,12 +68,12 @@ export function createAskBox(opts: AskBoxOptions): AskBox {
   input.className = 'ask-input';
   input.rows = 1;
   input.maxLength = MAX_QUESTION;
-  input.placeholder = 'この字幕について質問する';
-  input.setAttribute('aria-label', 'この字幕について質問する');
+  input.placeholder = 'Ask about this subtitle';
+  input.setAttribute('aria-label', 'Ask about this subtitle');
   const send = document.createElement('button');
   send.type = 'button';
   send.className = 'ask-send';
-  send.textContent = '送信';
+  send.textContent = 'Send';
   form.append(input, send);
   el.append(turns, form);
 
@@ -88,7 +88,7 @@ export function createAskBox(opts: AskBoxOptions): AskBox {
     pending = true;
     update();
     answer.className = 'ask-a loading';
-    answer.textContent = '考え中…';
+    answer.textContent = 'Thinking…';
     opts.onLayout?.(turn);
     const res = await opts.ask(question, history.slice(-MAX_HISTORY))
       .catch((): AskResult => ({ ok: false, error: '質問を送れませんでした。もう一度お試しください。' }));
