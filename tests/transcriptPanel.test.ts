@@ -2197,3 +2197,33 @@ describe('字幕リストの単語ポップアップを動画上の字幕に重�
     } finally { panel.destroy(); vi.useRealTimers(); }
   });
 });
+
+describe('単語ポップアップの文章を範囲選択できる', () => {
+  it('user-select は text で、マウス操作を外側（全画面のプレイヤー）へ伝えない', () => {
+    vi.useFakeTimers();
+    document.body.replaceChildren();
+    const panel = createTranscriptPanel({
+      onSeek: vi.fn(),
+      onExplain: vi.fn().mockResolvedValue({ ok: true, translation: '訳', explanation: '説明' }),
+    });
+    const outside: string[] = [];
+    const types = ['mousedown', 'pointerdown', 'click', 'dblclick', 'selectstart'];
+    const record = (e: Event): void => { outside.push(e.type); };
+    for (const type of types) document.body.addEventListener(type, record);
+    try {
+      panel.append({ id: 1, english: 'ballsy', videoTime: 1 });
+      const shadow = document.getElementById(HOST_ID)!.shadowRoot!;
+      wordsOf(shadow.querySelector<HTMLDivElement>('.row')!)[0].dispatchEvent(new MouseEvent('mouseenter'));
+      vi.advanceTimersByTime(1000);
+      const popup = shadow.querySelector('.hover-popup')!;
+      for (const type of types) popup.firstElementChild!.dispatchEvent(new Event(type, { bubbles: true, composed: true }));
+      expect(outside).toEqual([]);
+      const css = shadow.querySelector('style')!.textContent!;
+      expect(css.match(/\n\.hover-popup \{[^}]*\}/)![0]).toMatch(/[\s;]user-select: text;/);
+    } finally {
+      for (const type of types) document.body.removeEventListener(type, record);
+      panel.destroy();
+      vi.useRealTimers();
+    }
+  });
+});

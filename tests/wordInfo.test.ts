@@ -266,3 +266,37 @@ describe('createWordInfoFetcher', () => {
     });
   });
 });
+
+describe('Cambridge を読めないとき', () => {
+  const RUN_AUDIO = 'https://dictionary.cambridge.org/media/english/us_pron/r/run.mp3';
+  const refused = (status: number, headers: Record<string, string> = {}): Response =>
+    new Response('Just a moment...', { status, headers });
+
+  it('1回だけ取り直し、読めれば Cambridge の音源を使って失敗を記録しない', async () => {
+    const onCambridgeFailure = vi.fn();
+    const f = fetcher(response(CAMBRIDGE_WITH_AUDIO), response(DICT_API_JSON)).mockResolvedValueOnce(refused(503));
+    const info = await createWordInfoFetcher(f, { onCambridgeFailure, retryDelayMs: 0 })('run');
+    expect(info.audioUrl).toBe(RUN_AUDIO);
+    expect(f).toHaveBeenCalledTimes(2);
+    expect(onCambridgeFailure).not.toHaveBeenCalled();
+  });
+
+  it('予備で代用した結果は覚えず、次に読めたら Cambridge に戻る。理由も伝える', async () => {
+    const onCambridgeFailure = vi.fn();
+    const blocked = refused(403, { 'cf-mitigated': 'challenge' });
+    const f = fetcher(response(CAMBRIDGE_WITH_AUDIO), response(DICT_API_JSON))
+      .mockResolvedValueOnce(blocked).mockResolvedValueOnce(blocked);
+    const get = createWordInfoFetcher(f, { onCambridgeFailure, retryDelayMs: 0 });
+    expect((await get('run')).ipa).toBe('/rʌn/');
+    expect(onCambridgeFailure).toHaveBeenCalledExactlyOnceWith('HTTP 403（自動アクセスの確認: challenge）');
+    expect((await get('run')).audioUrl).toBe(RUN_AUDIO);
+  });
+
+  it.each([[404, 0], [429, 1]])('HTTP %i は取り直さない', async (status, failures) => {
+    const onCambridgeFailure = vi.fn();
+    const f = fetcher(refused(status), response(DICT_API_JSON));
+    await createWordInfoFetcher(f, { onCambridgeFailure, retryDelayMs: 0 })('run');
+    expect(f).toHaveBeenCalledTimes(2); // Cambridge 1回＋予備1回
+    expect(onCambridgeFailure).toHaveBeenCalledTimes(failures);
+  });
+});

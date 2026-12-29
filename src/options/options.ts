@@ -2,6 +2,7 @@ import { getSettings, saveSettings } from '../shared/settings';
 import { sendRequest } from '../shared/messages';
 import { findNewBuild } from '../shared/diskVersion';
 import { answerPresence } from '../shared/presence';
+import { lastCambridgeFailure } from '../shared/dictionaryFailure';
 import type { AiProvider, ExplanationLanguage } from '../shared/types';
 
 function el<T extends HTMLElement>(id: string): T {
@@ -135,11 +136,25 @@ export async function init(): Promise<void> {
 async function showUpdate(): Promise<void> {
   el<HTMLElement>('updateArea').hidden = (await findNewBuild()) === null;
 }
+
+/** Cambridge を読めず予備の辞書で代用したことがあれば、最後の日時と理由を出す。 */
+async function showCambridgeFailure(): Promise<void> {
+  const failure = await lastCambridgeFailure();
+  const line = el<HTMLElement>('cambridgeFailure');
+  line.hidden = failure === null;
+  if (failure) {
+    line.textContent = `Cambridge の辞書を最後に読めなかった日時: ${new Date(failure.at).toLocaleString('ja-JP')}／理由: ${failure.reason}`;
+  }
+}
+
 el<HTMLButtonElement>('updateNow').addEventListener('click', () => chrome.runtime.reload());
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) void showUpdate();
+  if (document.hidden) return;
+  void showUpdate();
+  void showCambridgeFailure();
 });
 void showUpdate();
+void showCambridgeFailure();
 
 // 入力途中の設定が消えないよう、画面に出ている間は長めに待つ。
 answerPresence(() => 'reading');
