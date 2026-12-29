@@ -184,6 +184,22 @@ describe('handleRequest', () => {
     expect(res).toEqual({ ok: true, text: 'Adj.: 汚れた\n説明: 形容詞。' });
   });
 
+  it.each([
+    ['went', '原形: go\nV[I]: 行く\n説明: 過去形。', '原形: go\nV[I]: 行く\n説明: 過去形。'],
+    ['children', '原形: Child\nN[C]: 子ども\n説明: 複数形。', '原形: child\nN[C]: 子ども\n説明: 複数形。'],
+    ['left', 'Adj.: 左の\n説明: 左。', 'Adj.: 左の\n説明: 左。'],
+    ['cut', '原形: cut\nV[T]: 切る\n説明: 過去形。', 'V[T]: 切る\n説明: 過去形。'],
+  ])('%s: AI が文脈から書いた原形の行を、引いた語と違うときだけ残す', async (selection, raw, text) => {
+    const getWordInfo = async () => ({ ipa: null, audioUrl: null, pos: ['noun', 'verb', 'adjective'] });
+    let system = '';
+    const res = await handleRequest(
+      { type: 'explainSelection', selection, context: 'x' },
+      deps({ getWordInfo, callAi: async (p: AnthropicParams) => ((system = p.system), raw) }),
+    );
+    expect(system).toContain('「原形: go」');
+    expect(res).toEqual({ ok: true, text });
+  });
+
   it('引いた語に動詞がある・原形へ転送済み・活用形に見えない語では原形を引き直さない', async () => {
     const cases: [string, WordInfo][] = [
       ['walked', { ipa: null, audioUrl: null, pos: ['verb'] }],

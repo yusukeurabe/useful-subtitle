@@ -361,6 +361,39 @@ describe('createOverlay — Cambridge へのリンク', () => {
     expect(link().href).toBe(cambridgeUrl('strip'));
   });
 
+  it('変化形では「→ 原形」と原形の🔊を並べ、元の形の🔊も残す', () => {
+    const played: Array<[string, string | null]> = [];
+    overlay = createOverlay(
+      { ...noopCallbacks(), onPlayAudio: (w, url) => void played.push([w, url]) },
+      { bottomPercent: 10, onBottomChange: () => {} },
+    );
+    overlay.openPopup(new DOMRect(100, 100, 50, 20), 'went');
+    const base = () => shadow().querySelector<HTMLElement>('.popup .base')!;
+    expect(base().hidden).toBe(true);
+    overlay.setPopupWordInfo('went', 'https://x/went.mp3');
+    overlay.setPopupMeaning('go の過去形。', [{ pos: 'V[I]', gloss: '行く' }], 'go');
+    expect(base().hidden).toBe(false);
+    overlay.setPopupBase({ word: 'go', ipa: 'ɡoʊ', audioUrl: 'https://x/go.mp3' });
+    expect(base().textContent).toBe('→go/ɡoʊ/');
+    expect(shadow().querySelector<HTMLAnchorElement>('.act-link')!.href).toBe(cambridgeUrl('go'));
+    for (const b of shadow().querySelectorAll<HTMLButtonElement>('.popup .audio-btn')) b.click();
+    expect(played).toEqual([['went', 'https://x/went.mp3'], ['go', 'https://x/go.mp3']]);
+    // 次の単語には残さない。
+    overlay.openPopup(new DOMRect(100, 100, 50, 20), 'table');
+    expect(base().hidden).toBe(true);
+  });
+
+  it('辞書から分かる原形はすぐ出し、解説が別の原形を示したらそちらに替える（leaves）', () => {
+    overlay = createOverlay(noopCallbacks(), { bottomPercent: 10, onBottomChange: () => {} });
+    overlay.openPopup(new DOMRect(100, 100, 50, 20), 'leaves');
+    const word = () => shadow().querySelector('.popup .base-word')!.textContent;
+    overlay.setPopupWordInfo(null, null, 'leave', { word: 'leave', ipa: 'liːv', audioUrl: null });
+    expect(word()).toBe('leave');
+    overlay.setPopupMeaning('葉。', [], 'leaf');
+    expect(word()).toBe('leaf');
+    expect(shadow().querySelector<HTMLAnchorElement>('.act-link')!.href).toBe(cambridgeUrl('leaf'));
+  });
+
   it('見出し語が付かなければリンクは選択語のまま', () => {
     overlay = createOverlay(noopCallbacks(), { bottomPercent: 10, onBottomChange: () => {} });
     overlay.openPopup(new DOMRect(100, 100, 50, 20), 'staircase');
@@ -1102,7 +1135,7 @@ describe('createOverlay — 読み込み中のスケルトン（結果と同じ�
   it('単語のすぐ後に🔊・発音記号・Cambridge を並べ、意味はその下に置く', () => {
     overlay!.openPopup(new DOMRect(500, 600, 60, 30), 'Hello');
     const head = shadow().querySelector('.popup .head')!;
-    expect([...head.children].map((el) => el.className)).toEqual(['sel-word', 'audio-btn', 'ipa', 'act-link']);
+    expect([...head.children].map((el) => el.className)).toEqual(['sel-word', 'audio-btn', 'ipa', 'base', 'act-link']);
     const order = [...shadow().querySelector('.popup')!.children].map((el) => el.className);
     expect(order.indexOf('head')).toBeLessThan(order.indexOf('senses'));
     expect(order.indexOf('senses')).toBeLessThan(order.indexOf('body loading'));

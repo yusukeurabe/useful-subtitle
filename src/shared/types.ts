@@ -128,6 +128,8 @@ export interface WordInfoResponse {
   audioUrl: string | null;
   /** 引いた語と違う Cambridge の見出し語のページを使ったときの見出し語（strips → strip）。リンク先に使う。 */
   headword?: string;
+  /** 引いた語が変化形で、Cambridge の音声が原形のものだったときの原形とその発音（cats → cat）。 */
+  base?: { word: string; ipa: string | null; audioUrl: string | null };
 }
 /** playAudio の応答。played:true=offscreen でネイティブ音源を再生開始。 */
 export interface AudioResponse {

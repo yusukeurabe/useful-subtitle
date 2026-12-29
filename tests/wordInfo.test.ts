@@ -167,8 +167,11 @@ describe('createWordInfoFetcher', () => {
         return response('', false);
       });
       const info = await createWordInfoFetcher(f)('strips');
-      expect(info.ipa).toBe('strɪp');
-      expect(info.audioUrl).toBe('https://dictionary.cambridge.org/media/english/us_pron/strip.mp3');
+      expect(info).toMatchObject({
+        ipa: null,
+        audioUrl: null,
+        base: { word: 'strip', ipa: 'strɪp', audioUrl: 'https://dictionary.cambridge.org/media/english/us_pron/strip.mp3' },
+      });
       expect(info.headword).toBe('strip');
     });
 
@@ -182,12 +185,38 @@ describe('createWordInfoFetcher', () => {
       expect(info.headword).toBeUndefined();
     });
 
-    it('cats → cat のような規則変化の原形への転送はそのまま使い、見出し語を返す', async () => {
-      const f = vi.fn(async () => redirected(page('cat', 'kæt'), `${CAM}cat?q=cats`));
+    it('cats → cat では原形の発音を分けて返し、変化形の発音は予備APIから取る', async () => {
+      const f = vi.fn(async (url: string) =>
+        url.includes('dictionaryapi')
+          ? response([{ phonetics: [{ text: '/kæts/', audio: 'https://example.com/cats-us.mp3' }] }])
+          : redirected(page('cat', 'kæt'), `${CAM}cat?q=cats`),
+      );
       const info = await createWordInfoFetcher(f)('cats');
-      expect(info.ipa).toBe('kæt');
-      expect(info.headword).toBe('cat');
-      expect(f).toHaveBeenCalledTimes(1);
+      expect(info).toMatchObject({ ipa: '/kæts/', audioUrl: 'https://example.com/cats-us.mp3', headword: 'cat' });
+      expect(info.base).toMatchObject({ word: 'cat', ipa: 'kæt' });
+    });
+
+    it('予備APIの返事が来なくても、原形の発音は待たせすぎずに返す', async () => {
+      vi.useFakeTimers();
+      try {
+        const f = vi.fn((url: string) =>
+          url.includes('dictionaryapi')
+            ? new Promise<Response>(() => {})
+            : Promise.resolve(redirected(page('cat', 'kæt'), `${CAM}cat?q=cats`)),
+        );
+        const got = createWordInfoFetcher(f)('cats');
+        await vi.advanceTimersByTimeAsync(2000);
+        expect(await got).toMatchObject({ ipa: null, base: { word: 'cat' } });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('walked のページで取れる音声が walk のものなら、walk を原形として分ける', async () => {
+      const html = '<span class="hw dhw">walked</span>' + page('walk', 'wɑːk').replace(/^/, '<span class="hw dhw">walk</span>');
+      const f = vi.fn(async (url: string) => (url.includes('dictionaryapi') ? response([]) : response(html)));
+      const info = await createWordInfoFetcher(f)('walked');
+      expect(info).toMatchObject({ ipa: null, base: { word: 'walk', ipa: 'wɑːk' } });
     });
   });
 

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { loadWordInfo } from '../src/content/word';
+import { loadBaseWord, loadWordInfo } from '../src/content/word';
 import { playPronunciation } from '../src/content/audio';
 import type { Overlay } from '../src/content/overlay';
 
@@ -11,6 +11,7 @@ const speak = vi.fn();
 const overlay = {
   isPopupCurrent: () => true,
   setPopupWordInfo: vi.fn(),
+  setPopupBase: vi.fn(),
 } as unknown as Overlay;
 
 beforeEach(() => {
@@ -62,4 +63,22 @@ it('ネイティブ再生に失敗したら読み上げにフォールバック�
   request.mockResolvedValue({ ok: true, kind: 'audio', played: false });
   await playPronunciation('resilient', 'https://x/resilient.mp3');
   expect(speak).toHaveBeenCalled();
+});
+
+it('原形の発音を取りに行っても、元の形の取得待ちは残り、それぞれの音源で再生する', async () => {
+  const resolvers: Record<string, (v: unknown) => void> = {};
+  request.mockImplementation((req: { type: string; text: string }) =>
+    req.type === 'lookupWord'
+      ? new Promise((r) => { resolvers[req.text] = r; })
+      : Promise.resolve({ ok: true, kind: 'audio', played: true }),
+  );
+  void loadWordInfo(overlay, 'went', 1);
+  const base = loadBaseWord(overlay, 'go', 1);
+  const playing = [playPronunciation('went', null), playPronunciation('go', null)];
+  resolvers.went({ ok: true, kind: 'word', ipa: 'went', audioUrl: 'https://x/went.mp3' });
+  resolvers.go({ ok: true, kind: 'word', ipa: 'ɡoʊ', audioUrl: 'https://x/go.mp3' });
+  await Promise.all([base, ...playing]);
+  expect(request).toHaveBeenCalledWith({ type: 'playAudio', url: 'https://x/went.mp3' });
+  expect(request).toHaveBeenCalledWith({ type: 'playAudio', url: 'https://x/go.mp3' });
+  expect(overlay.setPopupBase).toHaveBeenCalledWith({ word: 'go', ipa: 'ɡoʊ', audioUrl: 'https://x/go.mp3' });
 });

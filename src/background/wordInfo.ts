@@ -6,6 +6,8 @@ import {
   cambridgePageHasPhrase,
   cambridgePhrasePageTitle,
   isRelatedHeadword,
+  isInflectionBase,
+  cambridgePronouncedWord,
   CAMBRIDGE_BASE,
   type WordInfo,
 } from '../shared/dictionary';
@@ -13,6 +15,8 @@ import {
 const DICT_API = 'https://api.dictionaryapi.dev/api/v2/entries/en/';
 const EMPTY: WordInfo = { ipa: null, audioUrl: null };
 const CACHE_LIMIT = 300;
+/** 原形の発音が取れているとき、変化形の発音を予備APIに問い合わせて待つ上限。 */
+const FORM_LOOKUP_MS = 1500;
 // 発音記号が既存の取得先にない語の米国 IPA。
 // 出典: https://www.collinsdictionary.com/dictionary/english/intraday
 const IPA_FALLBACK = new Map([
@@ -27,6 +31,15 @@ export interface WordInfoOptions {
   onCambridgeFailure?: (reason: string) => void;
   /** 取り直すまでの待ち時間。 */
   retryDelayMs?: number;
+}
+
+/** ms 以内に届かなければ空の結果にする。 */
+function within(info: Promise<WordInfo>, ms: number): Promise<WordInfo> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<WordInfo>((resolve) => {
+    timer = setTimeout(() => resolve(EMPTY), ms);
+  });
+  return Promise.race([info, timeout]).finally(() => clearTimeout(timer));
 }
 
 type Page = { target: string; html: string };
@@ -76,7 +89,11 @@ export function createWordInfoFetcher(
 
   function fromPage(word: string, page: Page): WordInfo {
     const info = extractCambridgeWordInfo(page.html);
-    return page.target === word ? info : { ...info, headword: page.target };
+    if (page.target !== word) info.headword = page.target;
+    // 音声が原形のもの（cats → cat、walked → walk）なら、原形の発音として分ける。
+    const owner = info.ipa || info.audioUrl ? cambridgePronouncedWord(page.html) ?? page.target : null;
+    if (!owner || !isInflectionBase(word, owner)) return info;
+    return { ...info, ipa: null, audioUrl: null, base: { word: owner, ipa: info.ipa, audioUrl: info.audioUrl } };
   }
 
   /** 原形の候補を引き直す回数の上限（strips → strip のように最初の候補で当たることが多い）。 */
@@ -127,7 +144,7 @@ export function createWordInfoFetcher(
   async function lookup(word: string, onFail: () => void): Promise<WordInfo> {
     const cam = await tryCambridge(word, onFail);
     if (cam.ipa && cam.audioUrl) return cam;
-    const dict = await tryDictionaryApi(word);
+    const dict = cam.base ? await within(tryDictionaryApi(word), FORM_LOOKUP_MS) : await tryDictionaryApi(word);
     const info: WordInfo = { ipa: cam.ipa ?? dict.ipa, audioUrl: cam.audioUrl ?? dict.audioUrl };
     const pos = cam.pos ?? dict.pos;
     if (pos) info.pos = pos;
@@ -135,6 +152,7 @@ export function createWordInfoFetcher(
     if (cam.definitions) info.definitions = cam.definitions;
     if (cam.grammar) info.grammar = cam.grammar;
     if (cam.headword) info.headword = cam.headword;
+    if (cam.base) info.base = cam.base;
     return info;
   }
 
@@ -167,6 +185,7 @@ export function createWordInfoFetcher(
     if (info.definitions) result.definitions = info.definitions;
     if (info.grammar) result.grammar = info.grammar;
     if (info.headword) result.headword = info.headword;
+    if (info.base) result.base = info.base;
     return result;
   };
 }
