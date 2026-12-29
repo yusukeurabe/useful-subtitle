@@ -5,6 +5,7 @@ import { CAPTION_TEXT_SELECTORS, NETFLIX_CAPTION_SELECTORS, YOUTUBE_CAPTION_SELE
 import { cambridgeUrl, formatIpaForDisplay } from '../shared/dictionary';
 import { createListIcon, createPauseIcon, createPlayIcon, createSpeakerButton } from './icons';
 import { isUserClick } from './userClick';
+import type { PageUse } from '../shared/presence';
 import { ASK_STYLES, createAskBox, type AskBox, type AskBoxOptions, type AskResult } from './askBox';
 import type { AskTurn } from '../shared/types';
 
@@ -97,6 +98,8 @@ export interface Overlay {
   setTranscriptOpen(open: boolean): void;
   /** 表示中の字幕と操作ボタンをまとめて囲むビューポート座標。何も出ていなければ null。字幕リストのポップアップを被せないため。 */
   occupiedRect(): DOMRect | null;
+  /** 自動更新の切り替えを待たせる必要があるか（ポップアップを開いている・字幕にカーソルを乗せている）。 */
+  pageUse(): PageUse;
   syncMount(): void;
   destroy(): void;
 }
@@ -1252,6 +1255,7 @@ export function createOverlay(callbacks: OverlayCallbacks, options: OverlayOptio
         Math.max(...rects.map((r) => r.bottom)) - top,
       );
     },
+    pageUse: () => askBox?.use() ?? (popup || subtitle.matches(':hover') ? 'reading' : null),
     syncMount: attach,
     destroy,
   };

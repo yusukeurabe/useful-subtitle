@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { checkSelfUpdate, type SelfUpdateDeps } from '../src/background/selfUpdate';
 import { findNewBuild } from '../src/shared/diskVersion';
-import { IDLE_MS, answerPresence, findOpenPages, reloadStoppedTabs } from '../src/shared/presence';
+import { IDLE_MS, READING_MS, answerPresence, findOpenPages, reloadStoppedTabs, type PageUse } from '../src/shared/presence';
 
 function harness(overrides: Partial<SelfUpdateDeps> = {}) {
   return {
@@ -93,7 +93,7 @@ describe('開いているページの確認', () => {
 });
 
 describe('answerPresence', () => {
-  it('再生中は使用中。裏なら停止ですぐ、表なら再生も操作もない3分で切り替えてよい', () => {
+  it('再生中は使用中。裏なら停止ですぐ、表なら再生も操作もない20秒で切り替えてよい。読んでいる間と質問中は待つ', () => {
     vi.useFakeTimers();
     let listener!: (m: unknown, s: unknown, r: (v: unknown) => void) => void;
     Object.assign(chrome.runtime, { onMessage: { addListener: (fn: typeof listener) => { listener = fn; } } });
@@ -107,7 +107,8 @@ describe('answerPresence', () => {
       listener({ type: 'presence' }, null, respond);
       return respond.mock.calls[0]![0].idle;
     };
-    answerPresence();
+    let use: PageUse = null;
+    answerPresence(() => use);
     vi.advanceTimersByTime(IDLE_MS * 2);
     expect(idle()).toBe(false);
     visibility = 'hidden';
@@ -123,6 +124,20 @@ describe('answerPresence', () => {
     expect(idle()).toBe(false);
     vi.advanceTimersByTime(1);
     expect(idle()).toBe(true);
+    use = 'reading'; // 解説を読んでいる
+    expect(idle()).toBe(false);
+    visibility = 'hidden';
+    expect(idle()).toBe(true);
+    use = 'asked'; // 答えは裏へ回っても残す
+    expect(idle()).toBe(false);
+    visibility = 'visible';
+    vi.advanceTimersByTime(READING_MS);
+    expect(idle()).toBe(true);
+    use = 'asking'; // 書きかけ・答え待ちは時間で切らない
+    vi.advanceTimersByTime(READING_MS * 10);
+    expect(idle()).toBe(false);
+    visibility = 'hidden';
+    expect(idle()).toBe(false);
     vi.useRealTimers();
   });
 });

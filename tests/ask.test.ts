@@ -113,12 +113,16 @@ describe('動画上の字幕の質問欄', () => {
     const onAsk = vi.fn(async (): Promise<AskResult> => ({ ok: true, text: '答え' }));
     const onAskStart = vi.fn();
     setup({ onAsk, onAskStart });
+    expect(overlay.pageUse()).toBeNull();
     shadow().querySelector<HTMLButtonElement>('.ask-btn')!.click();
+    expect(overlay.pageUse()).toBe('reading');
     expect(shadow().querySelector('.ask-line')!.textContent).toBe('Break a leg!');
     expect(shadow().activeElement).toBe(inputOf(shadow()));
     expect(onAskStart).toHaveBeenCalled();
     send(shadow(), 'なぜ？');
+    expect(overlay.pageUse()).toBe('asking');
     await flush();
+    expect(overlay.pageUse()).toBe('asked');
     expect(onAsk).toHaveBeenCalledWith({ question: 'なぜ？', history: [], sentence: 'Break a leg!' });
     expect(shadow().querySelector('.ask-a')!.textContent).toBe('答え');
   });
@@ -195,8 +199,11 @@ describe('字幕リストの質問欄', () => {
     expect(onSeek).not.toHaveBeenCalled();
     outer.dispatchEvent(new MouseEvent('mouseleave'));
     expect(onHoverEnd).not.toHaveBeenCalled();
+    type(row, '書きかけ');
+    expect(panel.pageUse()).toBe('asking');
     send(row, 'q');
     await flush();
+    expect(panel.pageUse()).toBe('asked');
     expect(onAsk).toHaveBeenCalledWith({
       question: 'q', history: [], sentence: 'Hello there.', explanation: '訳\n解説', neighbors: { after: ['Bye.'] },
     });
@@ -236,7 +243,9 @@ describe('字幕リストの質問欄', () => {
     });
 
     it('書きかけは解説の到着でも消えず、語句と解説を添えて質問できる', async () => {
+      expect(panel.pageUse()).toBe('reading');
       type(popup()!, '書きかけ');
+      expect(panel.pageUse()).toBe('asking');
       resolveWord({ ok: true, senses: [{ pos: 'Int.', gloss: 'やあ' }], explanation: '挨拶' });
       await flush();
       expect(inputOf(popup()!).value).toBe('書きかけ');
@@ -246,6 +255,7 @@ describe('字幕リストの質問欄', () => {
         question: '書きかけ', history: [], sentence: 'Hello there.', selection: 'Hello', explanation: 'Int. やあ\n挨拶', neighbors: {},
       });
       expect(popup()!.querySelector('.ask-a')!.textContent).toBe('答え');
+      expect(panel.pageUse()).toBe('asked');
     });
 
     it('使っていなければ、これまでどおりカーソルが外れると閉じる', async () => {

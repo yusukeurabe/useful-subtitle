@@ -141,5 +141,6 @@ document.addEventListener('visibilitychange', () => {
 });
 void showUpdate();
 
-answerPresence();
+// 入力途中の設定が消えないよう、画面に出ている間は長めに待つ。
+answerPresence(() => 'reading');
 void init().catch((e) => console.error('[Useful Subtitle] options init failed', e));
