@@ -396,7 +396,9 @@ const STYLES = `
 .hover-popup .hp-audio-btn:active { background: rgba(86, 156, 255, 0.28); }
 .hover-popup .hp-ipa { color: #b9c4d6; font-size: 13px; font-family: "SF Mono", Menlo, Consolas, monospace; }
 .hover-popup .hp-base { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
-.hover-popup .hp-base-break { flex-basis: 100%; height: 0; margin-bottom: -8px; }
+/* 改行用の要素の上下に行間が1つずつ入るので、行間は 3px にして元の形と原形の間を 6px にする。 */
+.hover-popup .hp-word-line:has(.hp-base-break) { row-gap: 3px; }
+.hover-popup .hp-base-break { flex-basis: 100%; height: 0; }
 .hover-popup .hp-base-arrow { color: #888; }
 .hover-popup .hp-link {
   margin-left: auto; color: #8ab4ff; text-decoration: none; font-size: 12px; line-height: 1.2;
