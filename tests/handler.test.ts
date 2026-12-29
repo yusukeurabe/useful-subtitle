@@ -591,3 +591,46 @@ describe('データ送信の同意', () => {
     expect(INITIAL_SETTINGS.dataConsent).toBe(false);
   });
 });
+
+describe('askLine（字幕についての質問）', () => {
+  const ask = {
+    type: 'askLine' as const,
+    question: 'なぜ would？',
+    text: "I'd take a rain check.",
+    selection: 'rain check',
+    explanation: '訳: またの機会',
+    before: ['Dinner?'],
+    history: [{ question: '前の質問', answer: '前の答え' }],
+  };
+
+  it('質問・字幕・語句・前後の字幕・解説・前のやり取りを渡し、太字の記号を外して返す。保存はしない', async () => {
+    const setCached = vi.fn(async () => {});
+    const getCached = vi.fn(async () => 'CACHED');
+    const callAi = vi.fn(async (_: AnthropicParams) => '**仮定法**です。');
+    const res = await handleRequest(ask, deps({ callAi, setCached, getCached }));
+    expect(res).toEqual({ ok: true, text: '仮定法です。' });
+    const { user } = callAi.mock.calls[0]![0];
+    for (const part of [ask.question, ask.text, ask.selection, ask.explanation, 'Dinner?', '前の質問', '前の答え']) {
+      expect(user).toContain(part);
+    }
+    expect(user.endsWith(`質問: ${ask.question}`)).toBe(true);
+    expect(getCached).not.toHaveBeenCalled();
+    expect(setCached).not.toHaveBeenCalled();
+  });
+
+  it('サブスク接続では操作による依頼として送る', async () => {
+    const callSubscription = vi.fn(async () => '答え');
+    await handleRequest(ask, deps({
+      getSettings: async () => ({ ...DEFAULT_SETTINGS, provider: 'claude-subscription' }),
+      callSubscription,
+    }), { tabId: 3 });
+    expect(callSubscription).toHaveBeenCalledWith(expect.anything(), { kind: 'interactive', tabId: 3, retry: false });
+  });
+
+  it('送信に同意するまで送らない', async () => {
+    const callAi = vi.fn(async () => 'x');
+    const res = await handleRequest(ask, deps({ callAi, getSettings: async () => ({ ...INITIAL_SETTINGS, apiKey: 'k' }) }));
+    expect(res).toMatchObject({ ok: false, code: 'NO_CONSENT' });
+    expect(callAi).not.toHaveBeenCalled();
+  });
+});

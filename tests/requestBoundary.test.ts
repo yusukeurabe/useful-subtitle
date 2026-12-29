@@ -32,6 +32,17 @@ describe('runtime boundary', () => {
   ])('rejects malformed neighboring captions %j', value => {
     expect(isRequest(value)).toBe(false);
   });
+  it('質問は長さと履歴の形を確かめて受け付ける', () => {
+    const ask = { type: 'askLine', question: 'q', text: 'line' };
+    const turn = { question: 'q', answer: 'a' };
+    expect(isRequest(ask)).toBe(true);
+    expect(isRequest({ ...ask, selection: 's', explanation: 'e', before: ['b'], history: [turn, turn, turn] })).toBe(true);
+    for (const bad of [
+      { question: '' }, { question: 'x'.repeat(501) }, { text: '' }, { selection: 1 }, { explanation: 'x'.repeat(2001) },
+      { history: 'x' }, { history: [null] }, { history: [{ question: 'q' }] }, { history: [turn, turn, turn, turn] },
+      { history: [{ question: 'q', answer: 'x'.repeat(1501) }] },
+    ]) expect(isRequest({ ...ask, ...bad })).toBe(false);
+  });
   it('accepts neighboring captions on explain requests', () => {
     expect(isRequest({ type: 'explainSelection', selection: 'a', context: 'b', before: ['p'], after: ['n', 'n2'] })).toBe(true);
     expect(isRequest({ type: 'explainSentence', text: 'a', after: ['n'] })).toBe(true);

@@ -1,6 +1,6 @@
 import { dictionaryHeadword, isSingleWord, normalizeWord } from './dictionary';
 import { restoreDroppedG } from './droppedG';
-import type { CaptionNeighbors, ExplanationLanguage } from './types';
+import type { AskLineRequest, CaptionNeighbors, ExplanationLanguage } from './types';
 import type { NumberedDefinition } from './definitionRefs';
 
 export interface PromptParts {
@@ -306,4 +306,34 @@ export function buildSentenceMeaningPrompt(
       `説明: ${label}で、文に含まれるイディオム・句動詞・文法・ニュアンスを簡潔に（2〜4文）。`,
     user: `次の英文の意味を教えてください:\n"${sentence}"`,
   };
+}
+
+/** 字幕の文章についての、利用者の自由な質問に答えるためのプロンプト。 */
+export function buildAskPrompt(req: Omit<AskLineRequest, 'type'>, language: ExplanationLanguage): PromptParts {
+  const parts = [
+    formatCaptionSequence(req.text, req),
+    req.selection ? `学習者が見ている語句: "${req.selection}"` : '',
+    req.explanation ? `画面に出ている解説:\n${req.explanation}` : '',
+    ...(req.history ?? []).map((t) => `これまでの質問: ${t.question}\nこれまでの答え: ${t.answer}`),
+    `質問: ${req.question}`,
+  ];
+  return {
+    system:
+      'あなたは日本語話者の英語学習を助けるチューターです。' +
+      '動画の英語字幕を見ている学習者の質問に答えます。\n' +
+      `答えは${LANGUAGE_LABEL[language]}で、質問への結論から書き、2〜5文で簡潔にまとめる。` +
+      '例文が役立つときは短い英文を1〜2個、和訳を添えて挙げる。\n' +
+      '質問に直接答え、聞かれていない訳や解説は繰り返さない。前置きは書かない。' +
+      '見出し・太字・表などの Markdown は使わず、普通の文章で書く。\n' +
+      '字幕だけでは決められないこと（話の筋・話し手の意図など）は推測だと断り、分からないことは分からないと書く。' +
+      '質問の前提が間違っているときは、そう指摘する。' +
+      '画面に出ている解説が誤っているときは、それに合わせず正しい内容を答える。\n' +
+      (hasNeighbors(req) ? SPLIT_CAPTION_NOTE : ''),
+    user: parts.filter(Boolean).join('\n\n'),
+  };
+}
+
+/** 質問の答えから、指示に反して付いた Markdown の太字・見出しの記号を外す（画面では普通の文章で出すため）。 */
+export function plainAnswer(raw: string): string {
+  return raw.replace(/\*\*([^*\n]+)\*\*/g, '$1').replace(/^#{1,6}\s+/gm, '').trim();
 }

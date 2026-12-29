@@ -51,6 +51,24 @@ export interface ExplainSentenceRequest extends CaptionNeighbors {
   type: 'explainSentence';
   text: string;
 }
+/** 質問欄での1往復（質問と答え）。続けて質問したときに文脈として渡す。 */
+export interface AskTurn {
+  question: string;
+  answer: string;
+}
+/** 字幕の文章について、利用者が自由に書いた質問。 */
+export interface AskLineRequest extends CaptionNeighbors {
+  type: 'askLine';
+  question: string;
+  /** 質問の対象の字幕一文。 */
+  text: string;
+  /** 単語・フレーズの解説から質問したときの、その語句。 */
+  selection?: string;
+  /** 質問したときに画面に出ていた解説（「この説明の〜って何？」に答えるため）。 */
+  explanation?: string;
+  /** これまでの質問と答え（古い順）。 */
+  history?: AskTurn[];
+}
 /** 設定画面の「接続テスト」で使う疎通確認。 */
 export interface PingRequest {
   type: 'ping';
@@ -71,6 +89,7 @@ export type RequestMessage =
   | TranslateLineRequest
   | ExplainSelectionRequest
   | ExplainSentenceRequest
+  | AskLineRequest
   | PingRequest
   | LookupWordRequest
   | PlayAudioRequest

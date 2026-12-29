@@ -2,6 +2,8 @@ import {
   buildTranslationPrompt,
   buildExplanationPrompt,
   buildSentenceMeaningPrompt,
+  buildAskPrompt,
+  plainAnswer,
   PLACEHOLDER_RETRY_NOTE,
 } from '../shared/prompts';
 import type { NativeParams, NativeContext } from './nativeClient';
@@ -192,6 +194,14 @@ export async function handleRequest(
         user: 'ping',
         maxTokens: 16,
       });
+      ensureCurrent();
+      return { ok: true, text };
+    }
+
+    // 質問は毎回その場で答えさせ、質問文も答えもブラウザに保存しない。
+    if (req.type === 'askLine') {
+      const { system, user } = buildAskPrompt(req, settings.explanationLanguage);
+      const text = plainAnswer(await call({ model: settings.model, system, user }));
       ensureCurrent();
       return { ok: true, text };
     }

@@ -5,7 +5,8 @@ import { createChevronDownIcon, createChevronUpIcon, createCloseIcon, createSear
 import { findMatches, stepMatch, type SearchMatch } from './transcriptSearch';
 import { isYouTube, shieldFromNetflixPlayer } from './site';
 import { pickNeighbors } from './captionContext';
-import type { CaptionNeighbors } from '../shared/types';
+import type { AskTurn, CaptionNeighbors } from '../shared/types';
+import { ASK_STYLES, createAskBox, type AskResult } from './askBox';
 import { isUserClick } from './userClick';
 
 // Prime Video・Netflix 用の上下の空け幅。上はプレイヤー右上のアイコン（字幕・設定・全画面など）の下、
@@ -70,6 +71,12 @@ export interface TranscriptPanelCallbacks {
    * 成功したら、そのボタンを出していたポップアップ・行の解説を取り直す。
    */
   onLogin?: () => Promise<TranscriptLoginResult>;
+  /** 行の和訳＋解説の下の質問欄から質問されたとき。未指定なら質問欄を出さない。 */
+  onAsk?: (q: {
+    question: string; history: AskTurn[]; sentence: string; explanation?: string; neighbors: CaptionNeighbors;
+  }) => Promise<AskResult>;
+  /** 質問を書き始めたとき（書いている間に行が流れないよう動画を止める）。 */
+  onAskStart?: () => void;
   /** 単語にホバーしたとき、その単語の発音情報（IPA＋音源URL）を取得する。単語の横に IPA を出す。 */
   onLookupWordInfo?: (word: string) => Promise<TranscriptWordInfo>;
   /** 指定時は単語の横に 🔊 を出し、押すと発音を再生する。audioUrl は取得済みの音源（未取得なら null）。 */
@@ -424,6 +431,11 @@ const STYLES = `
 .row .row-meaning .rm-body { font-size: 12px; line-height: 1.4; white-space: pre-wrap; }
 .row .row-meaning .rm-body.loading { opacity: 0.7; }
 .row .row-meaning .rm-body.err { color: #ff8a8a; }
+${ASK_STYLES}
+.row .ask-turn { font-size: 12px; line-height: 1.5; }
+.row .ask-q { color: #cfe0ff; }
+.row .ask-form { margin-top: 8px; }
+.row .ask-input { font-size: 12px; }
 `;
 
 export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptPanel {
@@ -451,6 +463,14 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
   // 開いている間はパネルを出てもホバー継続とし、ポップアップが閉じた時点で終了を通知する。
   // カード直下のジャンプボタンへ移る間に再生が始まらないよう、両方を含む外枠で判定する。
   let inPanel = false;
+  // 行の質問欄に入力中か。カーソルが外れても、書いている間は一時停止を続ける。
+  let asking = false;
+  const endAsking = (): void => {
+    if (!asking) return;
+    asking = false;
+    // 欄の外を押して終えたときは再開しない（動画のクリックでの再生/停止と二重に切り替わるため）。
+    if (!inPanel && !hoverPopup) cb.onHoverEnd?.({ resume: false });
+  };
   panelHost.addEventListener('mouseenter', () => {
     inPanel = true;
     cb.onHoverStart?.();
@@ -460,7 +480,7 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
   const leavePanel = (): void => {
     if (!inPanel) return;
     inPanel = false;
-    if (!hoverPopup) cb.onHoverEnd?.({ resume: true });
+    if (!hoverPopup && !asking) cb.onHoverEnd?.({ resume: true });
   };
   panelHost.addEventListener('mouseleave', leavePanel);
   const header = document.createElement('div');
@@ -745,7 +765,7 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
       hoverPopup = null;
       host.style.zIndex = String(HOST_Z_INDEX);
       // パネルの外で開いていたポップアップが閉じたら、そこでホバー終了（一時停止の解除）。
-      if (!inPanel) cb.onHoverEnd?.({ resume });
+      if (!inPanel && !asking) cb.onHoverEnd?.({ resume });
     }
   };
   const scheduleClose = (): void => {
@@ -1127,9 +1147,34 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
   /** 差し込み表示を取り除き、進行中の応答を無効化する（英文更新・全消去時）。 */
   const resetRowMeaning = (rm: RowMeaning): void => {
     rm.seq++;
+    if (rm.el?.contains(shadow.activeElement)) endAsking();
     rm.el?.remove();
     rm.el = null;
     rm.state = null;
+  };
+
+  /** 行の和訳＋解説の下に置く質問欄。 */
+  const createRowAskBox = (item: RowItem, explanation: string): HTMLDivElement => {
+    const onAsk = cb.onAsk!;
+    const { el } = createAskBox({
+      ask: (question, history) => onAsk({
+        question, history, sentence: item.entry.english, neighbors: neighborsOf(item.entry),
+        ...(explanation ? { explanation: explanation.slice(0, 2000) } : {}),
+      }),
+      onLogin: cb.onLogin ? startLogin : undefined,
+      onFocus: () => {
+        asking = true;
+        cb.onAskStart?.();
+      },
+      // 別のウィンドウへ移っただけなら、戻ると入力欄に戻るので続きとみなす。
+      onBlur: () => {
+        if (document.hasFocus()) endAsking();
+      },
+      onLayout: (turn) => turn?.scrollIntoView({ block: 'nearest' }),
+    });
+    // 行のクリック（その場面へ移動）に伝えない。
+    el.addEventListener('click', (e) => e.stopPropagation());
+    return el;
   };
 
   /** 差し込み表示の中身を描く。null=取得中、ok=false=エラー、ok=true=和訳＋解説。 */
@@ -1158,6 +1203,7 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
       expl.textContent = res.explanation;
       el.appendChild(expl);
     }
+    if (cb.onAsk) el.appendChild(createRowAskBox(item, [res.translation, res.explanation].filter(Boolean).join('\n')));
     // 描くものが無ければ空の枠を残さない（state は done のままなので再要求もしない）。
     if (!el.firstChild) {
       el.remove();

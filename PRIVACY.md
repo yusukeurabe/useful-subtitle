@@ -1,6 +1,6 @@
 # Useful Subtitle プライバシーポリシー
 
-最終更新日: 2026年12月27日
+最終更新日: 2026年12月29日
 
 Useful Subtitle は、Prime Video・YouTube・Netflix の英語字幕を翻訳・解説する Chrome 拡張機能です。翻訳・解説・発音のために必要な情報だけを扱います。
 
@@ -10,7 +10,7 @@ Useful Subtitle は、Prime Video・YouTube・Netflix の英語字幕を翻訳�
 
 | 情報 | 使う目的 | 送り先 |
 |---|---|---|
-| 再生中に表示された字幕、選んだ単語・語句、その前後の字幕 | 翻訳・解説 | Anthropic（Claude） |
+| 再生中に表示された字幕、選んだ単語・語句、その前後の字幕、質問欄に書いた質問と続きのやり取り | 翻訳・解説・質問への回答 | Anthropic（Claude） |
 | Anthropic の API キー（API 方式のみ） | Anthropic での認証 | Anthropic |
 | 調べる単語 | 発音・品詞・定義の取得 | Cambridge Dictionary、dictionaryapi.dev |
 
@@ -23,7 +23,7 @@ Useful Subtitle は、Prime Video・YouTube・Netflix の英語字幕を翻訳�
 
 ## 保存する情報
 
-設定、API キー、翻訳・解説の結果（元の字幕や語句を含む）、画面上のボタンの位置を、このブラウザ内（`chrome.storage.local`）に保存します。暗号化はしていません。拡張機能を削除すると消えます。字幕の履歴はページを開いている間だけ保持し、保存しません。
+設定、API キー、翻訳・解説の結果（元の字幕や語句を含む）、画面上のボタンの位置を、このブラウザ内（`chrome.storage.local`）に保存します。暗号化はしていません。拡張機能を削除すると消えます。字幕の履歴と、質問欄のやり取りは、ページを開いている間だけ保持し、保存しません。
 
 ## しないこと
 
