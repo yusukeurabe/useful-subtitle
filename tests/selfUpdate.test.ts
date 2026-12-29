@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { checkSelfUpdate, type SelfUpdateDeps } from '../src/background/selfUpdate';
 import { findNewBuild } from '../src/shared/diskVersion';
-import { IDLE_MS, READING_MS, answerPresence, findOpenPages, reloadStoppedTabs, type PageUse } from '../src/shared/presence';
+import { IDLE_MS, PAGE_IDLE, READING_MS, SIGNAL_LIMIT_MS, SIGNAL_MS, answerPresence, findOpenPages, reloadStoppedTabs, type PageUse } from '../src/shared/presence';
 
 function harness(overrides: Partial<SelfUpdateDeps> = {}) {
   return {
@@ -93,7 +93,7 @@ describe('開いているページの確認', () => {
 });
 
 describe('answerPresence', () => {
-  it('再生中は使用中。裏なら停止ですぐ、表なら再生も操作もない20秒で切り替えてよい。読んでいる間と質問中は待つ', () => {
+  it('再生中は使用中。裏なら停止ですぐ、表なら再生も操作もない5秒で切り替えてよい。読んでいる間と質問中は待つ', () => {
     vi.useFakeTimers();
     let listener!: (m: unknown, s: unknown, r: (v: unknown) => void) => void;
     Object.assign(chrome.runtime, { onMessage: { addListener: (fn: typeof listener) => { listener = fn; } } });
@@ -138,6 +138,39 @@ describe('answerPresence', () => {
     expect(idle()).toBe(false);
     visibility = 'hidden';
     expect(idle()).toBe(false);
+    vi.useRealTimers();
+  });
+
+  it('止めて操作をやめたページは10秒以内に確認を頼み、再生中・質問中・長い放置では頼まない', () => {
+    vi.useFakeTimers();
+    const sendMessage = vi.fn(async (_m: unknown) => undefined);
+    Object.assign(chrome.runtime, { id: 'x', onMessage: { addListener: () => {} }, sendMessage });
+    document.body.innerHTML = '<video></video>';
+    let paused = false;
+    Object.defineProperty(document.querySelector('video')!, 'paused', { get: () => paused });
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+    let use: PageUse = null;
+    answerPresence(() => use);
+    vi.advanceTimersByTime(IDLE_MS * 4);
+    expect(sendMessage).not.toHaveBeenCalled(); // 再生中
+    paused = true;
+    use = 'asking';
+    document.querySelector('video')!.dispatchEvent(new Event('pause'));
+    vi.advanceTimersByTime(IDLE_MS * 4);
+    expect(sendMessage).not.toHaveBeenCalled();
+    use = null;
+    document.dispatchEvent(new Event('pointermove'));
+    vi.advanceTimersByTime(IDLE_MS - 1);
+    expect(sendMessage).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(SIGNAL_MS + 1);
+    expect(sendMessage).toHaveBeenCalledWith({ type: PAGE_IDLE });
+    vi.advanceTimersByTime(SIGNAL_LIMIT_MS);
+    sendMessage.mockClear();
+    vi.advanceTimersByTime(SIGNAL_MS * 10);
+    expect(sendMessage).not.toHaveBeenCalled();
+    Object.assign(chrome.runtime, { id: undefined }); // 切り離されたら止まる
+    vi.advanceTimersByTime(SIGNAL_MS);
+    expect(vi.getTimerCount()).toBe(0);
     vi.useRealTimers();
   });
 });
