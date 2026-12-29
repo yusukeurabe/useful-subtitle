@@ -374,7 +374,10 @@ const STYLES = `
   font-family: -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif;
   /* 背は開いた時点の高さで固定し（hoverFixedHeight）、結果がそれより多いぶんは中でスクロールする。 */
   overflow-y: auto; overscroll-behavior: contain;
+  /* 全画面ではプレイヤーの中に入り、プレイヤーの user-select: none を引き継ぐので、明示的に text へ戻す。 */
+  -webkit-user-select: text; user-select: text; cursor: auto;
 }
+.hover-popup button { -webkit-user-select: none; user-select: none; }
 .hover-popup .hp-section { display: flex; flex-direction: column; }
 .hover-popup .hp-section + .hp-section { margin-top: 8px; padding-top: 8px; border-top: 1px solid #3a3a3a; }
 .hover-popup .hp-word-line { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; flex-wrap: wrap; }
@@ -1119,6 +1122,10 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
     if (!hoverPopup) {
       hoverPopup = document.createElement('div');
       hoverPopup.className = 'hover-popup';
+      // 動画上のポップアップと同じく、文字の選択をプレイヤーに止められないよう、外へ伝えない。
+      for (const type of ['mousedown', 'pointerdown', 'click', 'dblclick', 'selectstart'] as const) {
+        hoverPopup.addEventListener(type, (e) => e.stopPropagation());
+      }
       // ポップアップに入れたら、閉じる予約も途中で通過した単語への切替予約も取り消す。
       hoverPopup.addEventListener('mouseenter', () => {
         clearClose();
