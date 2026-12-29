@@ -3,6 +3,7 @@ import { getCached, setCached } from './cache';
 import { callAnthropic } from './aiClient';
 import { getSettings } from '../shared/settings';
 import { createWordInfoFetcher } from './wordInfo';
+import { recordCambridgeFailure } from '../shared/dictionaryFailure';
 import { createOffscreenAudioPlayer } from './offscreenAudio';
 import { createNativeClient } from './nativeClient';
 import { createRequestBoundary } from './requestBoundary';
@@ -12,7 +13,12 @@ import { startSelfUpdate } from './selfUpdate';
 declare const __STORE_BUILD__: boolean;
 
 /** 単語の IPA＋音源 URL（Cambridge 一次・dictionaryapi.dev 予備、結果はメモリに保持）。 */
-const getWordInfo = createWordInfoFetcher((url) => fetch(url));
+const getWordInfo = createWordInfoFetcher((url) => fetch(url), {
+  onCambridgeFailure: (reason) => {
+    console.warn('[Useful Subtitle] Cambridge のページを読めませんでした', reason);
+    void recordCambridgeFailure(reason).catch(() => {});
+  },
+});
 
 /**
  * offscreen で音源を再生する。AUDIO_PLAYBACK の offscreen は無音30秒で Chrome に閉じられる

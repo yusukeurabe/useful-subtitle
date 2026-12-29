@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getSettings, saveSettings } from '../src/shared/settings';
 import { sendRequest } from '../src/shared/messages';
+import { recordCambridgeFailure } from '../src/shared/dictionaryFailure';
 vi.mock('../src/shared/messages', () => ({ sendRequest: vi.fn(async () => ({ ok: true, text: 'OK' })) }));
 const flush = async () => { await new Promise(resolve => setTimeout(resolve, 0)); };
 const field = (id: string) => document.getElementById(id) as HTMLInputElement;
@@ -162,5 +163,14 @@ describe('データ送信の同意', () => {
       expect((await getSettings()).dataConsent).toBe(checked);
       expect(field('consentNeeded').hidden).toBe(checked);
     }
+  });
+  it('Cambridge を読めなかった記録があれば、理由を出す', async () => {
+    await start();
+    expect(field('cambridgeFailure').hidden).toBe(true);
+    await recordCambridgeFailure('HTTP 403');
+    document.dispatchEvent(new Event('visibilitychange'));
+    await flush();
+    expect(field('cambridgeFailure').hidden).toBe(false);
+    expect(field('cambridgeFailure').textContent).toContain('HTTP 403');
   });
 });
