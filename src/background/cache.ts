@@ -24,7 +24,8 @@ const STORAGE_PREFIX = 'cache:';
 // v13: 出力の形式についての文（「品詞行の形式に従い…出力します。」）と「…」だけの訳語を書かせない（head-on で表示された）。
 // v14: 品詞行と違う品詞の定義を付けない（bust の動詞「失敗する」に名詞の a failure が付いて保存されていた）。
 // v15: traipsin' など g を落とした形は -ing の形で辞書を引き、その旨をプロンプトで伝えるようにした。
-const EXPLANATION_PROMPT_VERSION = 'v15';
+// v16: 訳語の代わりに「該当なし」と書かせない（hamper が名詞の字幕で「V[T] 該当なし」だけが保存されていた）。
+const EXPLANATION_PROMPT_VERSION = 'v16';
 
 /**
  * explainSentence プロンプトのバージョン。v1 は前後の字幕を渡す前の形式（バージョン欄なし）。

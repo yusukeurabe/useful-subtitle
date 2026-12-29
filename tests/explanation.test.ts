@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseExplanation, parseSentenceMeaning, stripVerbBaseLine } from '../src/shared/explanation';
+import { hasPlaceholderGloss, parseExplanation, parseSentenceMeaning, stripVerbBaseLine } from '../src/shared/explanation';
 
 describe('parseExplanation', () => {
   it('保存済みの応答の英語の定義に混ざった作業メモを出さない', () => {
@@ -344,5 +344,29 @@ describe('parseSentenceMeaning', () => {
 describe('stripVerbBaseLine のアクセント付きの原形', () => {
   it('「原形: sauté」を読み取る', () => {
     expect(stripVerbBaseLine('原形: sauté\nV[T]: 炒める')).toEqual({ text: 'V[T]: 炒める', verbBase: 'sauté' });
+  });
+});
+
+describe('訳語の代わりの「該当なし」', () => {
+  it.each(['該当なし', '（該当なし）', '該当なし（この文では名詞）', '該当なし | to prevent something', '該当する訳なし', '該当なし。', 'N/A'])(
+    '「%s」は訳語として出さず、説明は残す',
+    (gloss) => {
+      const raw = `V[T]: ${gloss}\n説明: 名詞として使われている。`;
+      expect(parseExplanation(raw)).toEqual({ senses: [], explanation: '名詞として使われている。' });
+      expect(hasPlaceholderGloss(raw)).toBe(true);
+    },
+  );
+
+  it('ほかの品詞の行は残す（1行にまとめて書かれたときも）', () => {
+    const senses = [{ pos: 'N[C]', gloss: 'かご' }];
+    expect(parseExplanation('V[T]: 該当なし\nN[C]: かご\n説明: 文。').senses).toEqual(senses);
+    expect(parseExplanation('V[T]: 該当なし N[C]: かご\n説明: 文。').senses).toEqual(senses);
+  });
+
+  it('本物の訳語と、説明の中の「該当なし」は対象にしない', () => {
+    for (const raw of ['Adj.: 該当しない・適用できない\n説明: 文。', 'Pron.: なし・誰も〜ない\n説明: 該当なし: の意味。']) {
+      expect(hasPlaceholderGloss(raw)).toBe(false);
+      expect(parseExplanation(raw).senses).toHaveLength(1);
+    }
   });
 });

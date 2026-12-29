@@ -2,12 +2,13 @@ import {
   buildTranslationPrompt,
   buildExplanationPrompt,
   buildSentenceMeaningPrompt,
+  PLACEHOLDER_RETRY_NOTE,
 } from '../shared/prompts';
 import type { NativeParams, NativeContext } from './nativeClient';
 import { makeCacheKey } from './cache';
 import { AiError, type AnthropicParams } from './aiClient';
 import { dictionaryHeadword, isSingleWord, verbBaseCandidates, type DefinitionGroup, type WordInfo } from '../shared/dictionary';
-import { parseExplanation, stripVerbBaseLine, verbBaseLine } from '../shared/explanation';
+import { hasPlaceholderGloss, parseExplanation, stripVerbBaseLine, verbBaseLine } from '../shared/explanation';
 import { applyGrammarCodes, hasUnresolvedNumber, numberDefinitions, resolveDefinitionRefs } from '../shared/definitionRefs';
 import type {
   RequestMessage,
@@ -249,7 +250,14 @@ export async function handleRequest(
       if (!isWordExplanationFormatted(raw)) {
         throw new AiError('UNKNOWN', 'AI が解説の形式で答えませんでした。もう一度クリックしてください。');
       }
+    } else if (needsDictionary && hasPlaceholderGloss(raw)) {
+      // 訳語の代わりに「該当なし」と書いた応答も、その点を伝えて1回だけ聞き直す。
+      const retried = await call({ ...params, system: params.system + PLACEHOLDER_RETRY_NOTE });
+      ensureCurrent();
+      if (isWordExplanationFormatted(retried)) raw = retried;
     }
+    // 聞き直しても残った「該当なし」の行は表示のときに除かれる。次に開いたときに聞き直せるよう保存しない。
+    const incomplete = needsDictionary && hasPlaceholderGloss(raw);
     // AI が選んだ定義の番号を Cambridge の原文に、名詞・動詞のコード（C/U・I/T）を Cambridge の
     // 文法コードに差し替えてから保存する（辞書に無ければそのまま）。
     // 「原形: soil」の行は、渡した原形と一致するときだけ先頭に整えて残す（content がリンク先に使う）。
@@ -258,7 +266,7 @@ export async function handleRequest(
     // 1単語の解説で辞書が時間切れ・失敗（undefined）だったときは保存しない。一時的な遅さで
     // Cambridge の原文の無い応答が永続キャッシュに残り続けるのを防ぐ。Cambridge に載っていない
     // 単語は WordInfo が返る（undefined ではない）ので、従来どおり保存する。
-    if (!(needsDictionary && dictionary === undefined)) {
+    if (!incomplete && !(needsDictionary && dictionary === undefined)) {
       await deps.setCached(key, text);
     }
     ensureCurrent();
