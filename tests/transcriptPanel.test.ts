@@ -607,6 +607,29 @@ describe('createTranscriptPanel — 単語ホバーで2段ポップアップ（�
     expect(plays).toEqual([['Break', null]]);
   });
 
+  it('単語をクリックすると待たずにポップアップが出て、待ち時間が過ぎても取り直さない', async () => {
+    const onWordClick = vi.fn();
+    const onExplainWord = vi.fn(async (): Promise<TranscriptWordMeaning> => ({ ok: true, senses: [], explanation: '説明' }));
+    panel = createTranscriptPanel({ onSeek: () => {}, onWordClick, onExplainWord });
+    panel.append({ id: 1, english: 'Break a leg!', videoTime: 1 });
+    const words = wordsOf(rowsOf()[0]);
+    words[0].dispatchEvent(new Event('mouseenter'));
+    words[0].click();
+    expect(popup()!.querySelector('.hp-word-head')!.textContent).toBe('Break');
+    expect(onWordClick).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1000);
+    words[0].click(); // 表示中の単語をもう一度押しても取り直さない
+    expect(onExplainWord).toHaveBeenCalledTimes(1);
+
+    // 表示中に別の単語を押したら、すぐ切り替わる。
+    words[0].dispatchEvent(new Event('mouseleave'));
+    words[2].dispatchEvent(new Event('mouseenter'));
+    words[2].click();
+    expect(popup()!.querySelector('.hp-word-head')!.textContent).toBe('leg');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(onExplainWord).toHaveBeenCalledTimes(2);
+  });
+
   it('単語にホバーするとドウェル後に onExplainWord と onExplain が両方呼ばれる', async () => {
     const wordCalls: Array<[string, string]> = [];
     const sentCalls: string[] = [];
