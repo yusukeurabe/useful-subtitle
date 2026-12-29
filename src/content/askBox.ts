@@ -158,6 +158,10 @@ export function createAskBox(opts: AskBoxOptions): AskBox {
   for (const type of ['keydown', 'keyup', 'keypress'] as const) {
     el.addEventListener(type, (e) => e.stopPropagation());
   }
+  // クリックも伝えない。プレイヤーが既定の動作を止めて入力欄にフォーカスできなくなったり、行の移動が動いたりするため。
+  for (const type of ['mousedown', 'pointerdown', 'click', 'dblclick'] as const) {
+    el.addEventListener(type, (e) => e.stopPropagation());
+  }
   input.addEventListener('keydown', (e) => {
     // 日本語入力の変換を確定する Enter では送らない。
     if (e.isComposing || e.keyCode === 229) return;

@@ -204,4 +204,81 @@ describe('字幕リストの質問欄', () => {
     inputOf(row).blur();
     expect(onHoverEnd).toHaveBeenCalledWith({ resume: false });
   });
+
+  describe('単語ポップアップ', () => {
+    let resolveWord: (v: { ok: true; senses: { pos: string; gloss: string }[]; explanation: string }) => void;
+    const onAsk = vi.fn(async (): Promise<AskResult> => ({ ok: true, text: '答え' }));
+    const onHoverEnd = vi.fn();
+    const root = (): ShadowRoot => document.getElementById('useful-subtitle-transcript')!.shadowRoot!;
+    const popup = (): HTMLElement | null => root().querySelector('.hover-popup');
+    const words = (): HTMLElement[] => [...root().querySelectorAll<HTMLElement>('.word')];
+    const hover = async (el: HTMLElement): Promise<void> => {
+      el.dispatchEvent(new MouseEvent('mouseenter'));
+      await vi.advanceTimersByTimeAsync(1000);
+    };
+    const leave = async (): Promise<void> => {
+      root().querySelector('.row')!.dispatchEvent(new MouseEvent('mouseleave'));
+      root().querySelector('.host')!.dispatchEvent(new MouseEvent('mouseleave'));
+      await vi.advanceTimersByTimeAsync(500);
+    };
+    beforeEach(async () => {
+      vi.useFakeTimers();
+      vi.clearAllMocks();
+      vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+      panel = createTranscriptPanel({
+        onSeek: () => {}, onWordClick: () => {}, onAsk, onHoverEnd,
+        onExplainWord: () => new Promise((r) => { resolveWord = r; }),
+      });
+      panel.toggleOpen();
+      panel.append({ id: 1, english: 'Hello there.', videoTime: 1 });
+      root().querySelector('.host')!.dispatchEvent(new MouseEvent('mouseenter'));
+      await hover(words()[0]!);
+    });
+
+    it('書きかけは解説の到着でも消えず、語句と解説を添えて質問できる', async () => {
+      type(popup()!, '書きかけ');
+      resolveWord({ ok: true, senses: [{ pos: 'Int.', gloss: 'やあ' }], explanation: '挨拶' });
+      await flush();
+      expect(inputOf(popup()!).value).toBe('書きかけ');
+      enter(popup()!);
+      await flush();
+      expect(onAsk).toHaveBeenCalledWith({
+        question: '書きかけ', history: [], sentence: 'Hello there.', selection: 'Hello', explanation: 'Int. やあ\n挨拶', neighbors: {},
+      });
+      expect(popup()!.querySelector('.ask-a')!.textContent).toBe('答え');
+    });
+
+    it('使っていなければ、これまでどおりカーソルが外れると閉じる', async () => {
+      await leave();
+      expect(popup()).toBeNull();
+      expect(onHoverEnd).toHaveBeenCalledWith({ resume: true });
+    });
+
+    it('質問中はカーソルが外れても別の単語に乗せても残り、× で閉じて再開する', async () => {
+      inputOf(popup()!).focus();
+      type(popup()!, 'q');
+      await hover(words()[1]!);
+      expect(popup()!.querySelector('.hp-word-head')!.textContent).toBe('Hello');
+      await leave();
+      expect(popup()).not.toBeNull();
+      expect(onHoverEnd).not.toHaveBeenCalled();
+      popup()!.querySelector<HTMLButtonElement>('.hp-close')!.click();
+      expect(popup()).toBeNull();
+      expect(onHoverEnd.mock.calls).toEqual([[{ resume: true }]]);
+    });
+
+    it('質問中に外側を押すと閉じ、再開はしない。別の単語を押せばその解説を出す', async () => {
+      type(popup()!, 'q');
+      await leave();
+      document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      expect(popup()).toBeNull();
+      expect(onHoverEnd.mock.calls).toEqual([[{ resume: false }]]);
+      await hover(words()[0]!);
+      type(popup()!, 'q');
+      words()[1]!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, composed: true }));
+      words()[1]!.click();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(popup()!.querySelector('.hp-word-head')!.textContent).toBe('there');
+    });
+  });
 });

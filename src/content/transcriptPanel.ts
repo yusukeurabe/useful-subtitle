@@ -6,7 +6,7 @@ import { findMatches, stepMatch, type SearchMatch } from './transcriptSearch';
 import { isYouTube, shieldFromNetflixPlayer } from './site';
 import { pickNeighbors } from './captionContext';
 import type { AskTurn, CaptionNeighbors } from '../shared/types';
-import { ASK_STYLES, createAskBox, type AskResult } from './askBox';
+import { ASK_STYLES, createAskBox, type AskBox, type AskResult } from './askBox';
 import { isUserClick } from './userClick';
 
 // Prime Video・Netflix 用の上下の空け幅。上はプレイヤー右上のアイコン（字幕・設定・全画面など）の下、
@@ -71,9 +71,12 @@ export interface TranscriptPanelCallbacks {
    * 成功したら、そのボタンを出していたポップアップ・行の解説を取り直す。
    */
   onLogin?: () => Promise<TranscriptLoginResult>;
-  /** 行の和訳＋解説の下の質問欄から質問されたとき。未指定なら質問欄を出さない。 */
+  /**
+   * 行の和訳＋解説の下、または単語ポップアップの下端の質問欄から質問されたとき。未指定なら質問欄を出さない。
+   * selection は単語ポップアップから質問したときだけ入る。
+   */
   onAsk?: (q: {
-    question: string; history: AskTurn[]; sentence: string; explanation?: string; neighbors: CaptionNeighbors;
+    question: string; history: AskTurn[]; sentence: string; selection?: string; explanation?: string; neighbors: CaptionNeighbors;
   }) => Promise<AskResult>;
   /** 質問を書き始めたとき（書いている間に行が流れないよう動画を止める）。 */
   onAskStart?: () => void;
@@ -365,6 +368,7 @@ const STYLES = `
   background: #1e1e1e; color: #f3f3f3; border: 1px solid #444; border-radius: 10px;
   padding: 10px 12px; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
   font-size: 13px; line-height: 1.6; pointer-events: auto; z-index: 2147483001;
+  font-family: -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif;
   /* 背は開いた時点の高さで固定し（hoverFixedHeight）、結果がそれより多いぶんは中でスクロールする。 */
   overflow-y: auto; overscroll-behavior: contain;
 }
@@ -436,6 +440,20 @@ ${ASK_STYLES}
 .row .ask-q { color: #cfe0ff; }
 .row .ask-form { margin-top: 8px; }
 .row .ask-input { font-size: 12px; }
+/* 単語ポップアップの質問欄。下端に貼り付け、解説をスクロールしていても常に見えるようにする。 */
+.hover-popup.has-ask { display: flex; flex-direction: column; padding-right: 26px; padding-bottom: 0; }
+.hover-popup.has-ask > *, .hover-popup .ask-turns, .hover-popup .ask-form { flex-shrink: 0; }
+.hover-popup .ask-turns { margin-bottom: 10px; -webkit-user-select: text; user-select: text; }
+.hover-popup .ask-form {
+  position: sticky; bottom: 0; margin: auto -26px 0 -12px; padding: 8px 12px 10px;
+  background: #1e1e1e; border-top: 1px solid #3a3a3a;
+}
+.hover-popup .hp-close {
+  position: absolute; top: 4px; right: 4px; width: 20px; height: 20px; padding: 0; border: none;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: transparent; color: #aaa; cursor: pointer;
+}
+.hover-popup .hp-close:hover { color: #fff; }
 `;
 
 export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptPanel {
@@ -465,11 +483,19 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
   let inPanel = false;
   // 行の質問欄に入力中か。カーソルが外れても、書いている間は一時停止を続ける。
   let asking = false;
+  const startAsking = (): void => {
+    asking = true;
+    cb.onAskStart?.();
+  };
   const endAsking = (): void => {
     if (!asking) return;
     asking = false;
     // 欄の外を押して終えたときは再開しない（動画のクリックでの再生/停止と二重に切り替わるため）。
     if (!inPanel && !hoverPopup) cb.onHoverEnd?.({ resume: false });
+  };
+  // 別のウィンドウへ移っただけなら、戻ると入力欄に戻るので続きとみなす。
+  const blurAsking = (): void => {
+    if (document.hasFocus()) endAsking();
   };
   panelHost.addEventListener('mouseenter', () => {
     inPanel = true;
@@ -734,6 +760,14 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
   // 単語ごとに、開いた直後（スケルトン表示時）の高さで背を固定する。結果が届いても大きさは変えず、
   // 多いぶんはポップアップの中でスクロールする（背が伸び縮みすると中身や位置がずれるため）。0＝まだ測っていない。
   let hoverFixedHeight = 0;
+  // ポップアップの中身。上は結果が届くたびに描き直し、質問欄は書きかけを消さないようそのまま残す。
+  let hoverContent: HTMLDivElement | null = null;
+  let hoverAsk: AskBox | null = null;
+  // 質問のやり取りを始めたら true。答えを読めるよう、固定した背を画面の 6 割まで広げてよい。
+  let hoverGrows = false;
+  const ASK_MAX_HEIGHT_RATIO = 0.6;
+  /** 質問を書いている・やり取りが出ている間は、カーソルが外れても閉じず、別の単語にも切り替えない。 */
+  const isPinned = (): boolean => hoverAsk?.inUse() === true;
 
   const clearDwell = (): void => {
     dwellRow = null;
@@ -761,8 +795,12 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
     clearClose();
     hoverSeq++; // 進行中の応答を無効化
     if (hoverPopup) {
+      if (hoverPopup.contains(shadow.activeElement)) asking = false;
       hoverPopup.remove();
       hoverPopup = null;
+      hoverContent = null;
+      hoverAsk = null;
+      hoverGrows = false;
       host.style.zIndex = String(HOST_Z_INDEX);
       // パネルの外で開いていたポップアップが閉じたら、そこでホバー終了（一時停止の解除）。
       if (!inPanel && !asking) cb.onHoverEnd?.({ resume });
@@ -770,6 +808,7 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
   };
   const scheduleClose = (): void => {
     clearClose();
+    if (isPinned()) return;
     closeTimer = setTimeout(hideHoverPopup, CLOSE_GRACE_MS);
   };
 
@@ -777,10 +816,17 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
     if (!hoverPopup) return;
     const r = anchor.getBoundingClientRect();
     const margin = 8;
+    const scrollTop = hoverPopup.scrollTop;
     // 単語を開いた直後（スケルトン表示時）に一度だけ測り、その高さ（画面に入る範囲）で固定する。
     if (hoverFixedHeight === 0) {
       hoverPopup.style.height = '';
       hoverFixedHeight = hoverPopup.offsetHeight || 0;
+    } else if (hoverGrows) {
+      hoverPopup.style.height = '';
+      hoverFixedHeight = Math.max(
+        hoverFixedHeight,
+        Math.min(hoverPopup.offsetHeight, Math.round(window.innerHeight * ASK_MAX_HEIGHT_RATIO)),
+      );
     }
     if (hoverFixedHeight > 0) {
       hoverPopup.style.height = `${Math.min(hoverFixedHeight, window.innerHeight - margin * 2)}px`;
@@ -798,6 +844,7 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
     if (height !== ph) hoverPopup.style.height = `${height}px`;
     hoverPopup.style.left = `${left}px`;
     hoverPopup.style.top = `${top}px`;
+    hoverPopup.scrollTop = scrollTop;
   };
 
   // 読み込み中のスケルトン。結果の典型的な文量（品詞 2 つ＋英語の定義、短めの説明、一文の和訳）で先に場所を取る。
@@ -974,8 +1021,8 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
     info: TranscriptWordInfo | null,
     onLogin: () => void,
   ): void => {
-    if (!hoverPopup) return;
-    hoverPopup.replaceChildren();
+    if (!hoverContent) return;
+    hoverContent.replaceChildren();
 
     if (cb.onExplainWord) {
       const sec = document.createElement('div');
@@ -1019,13 +1066,13 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
       line.appendChild(link);
       sec.appendChild(line);
       renderWordBody(sec, wordRes, onLogin);
-      hoverPopup.appendChild(sec);
+      hoverContent.appendChild(sec);
     }
     if (cb.onExplain) {
       const sec = document.createElement('div');
       sec.className = 'hp-section';
       renderSentenceBody(sec, sentRes, onLogin);
-      hoverPopup.appendChild(sec);
+      hoverContent.appendChild(sec);
     }
   };
 
@@ -1054,7 +1101,9 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
    * 単語の意味と文の意味を並行取得し、それぞれの応答が来た順に該当セクションを更新する。
    * 行を跨いで単語移動した場合は hoverSeq で旧応答を破棄する。
    */
-  const openHoverPopup = (row: HTMLElement, wordEl: HTMLElement, word: string, entry: TranscriptEntry): void => {
+  const openHoverPopup = (
+    row: HTMLElement, wordEl: HTMLElement, word: string, entry: TranscriptEntry, keepAsk = false,
+  ): void => {
     if (!cb.onExplainWord && !cb.onExplain) return;
     const sentence = entry.english;
     const neighbors = neighborsOf(entry);
@@ -1072,6 +1121,8 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
         clearDwell();
       });
       hoverPopup.addEventListener('mouseleave', scheduleClose);
+      hoverContent = document.createElement('div');
+      hoverPopup.appendChild(hoverContent);
       shadow.appendChild(hoverPopup);
       host.style.zIndex = String(HOST_Z_INDEX + 1);
     }
@@ -1085,7 +1136,7 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
       void pending.then((r) => {
         if (seq !== hoverSeq || !hoverPopup) return; // 閉じた／別の単語へ移った
         if (r.ok) {
-          openHoverPopup(row, wordEl, word, entry); // 同じ単語で取り直す
+          openHoverPopup(row, wordEl, word, entry, true); // 同じ単語で取り直す（書きかけの質問は残す）
           return;
         }
         if (wordRes && !wordRes.ok && wordRes.login) wordRes = loginFailure(r);
@@ -1097,6 +1148,46 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
       renderHoverPopup(word, wordRes, sentRes, info, login);
       positionHoverPopup(row);
     };
+    if (cb.onAsk && !keepAsk) {
+      const onAsk = cb.onAsk;
+      const popup = hoverPopup;
+      const box = createAskBox({
+        ask: (question, history) => {
+          const explanation = [
+            ...(wordRes?.ok ? [...wordRes.senses.map((s) => `${s.pos ?? ''} ${s.gloss}`.trim()), wordRes.explanation] : []),
+            ...(sentRes?.ok ? [sentRes.translation, sentRes.explanation] : []),
+          ].filter(Boolean).join('\n').slice(0, 2000);
+          return onAsk({
+            question, history, sentence, selection: word, neighbors, ...(explanation ? { explanation } : {}),
+          });
+        },
+        onLogin: cb.onLogin ? startLogin : undefined,
+        onFocus: startAsking,
+        onBlur: blurAsking,
+        onLayout: (turn) => {
+          if (hoverAsk !== box) return; // 閉じた・別の単語へ移った後に届いた答え
+          if (turn) hoverGrows = true;
+          positionHoverPopup(row);
+          // 最新の質問を上端に出し、答えを頭から読めるようにする。
+          if (turn) popup.scrollTop = turn.offsetTop - 8;
+        },
+      });
+      const close = document.createElement('button');
+      close.type = 'button';
+      close.className = 'hp-close';
+      close.title = 'Close';
+      close.setAttribute('aria-label', 'Close');
+      close.append(createCloseIcon(12));
+      close.addEventListener('click', (e) => {
+        e.stopPropagation();
+        hideHoverPopup();
+      });
+      hoverAsk = box;
+      hoverGrows = false;
+      popup.classList.add('has-ask');
+      popup.replaceChildren(close, hoverContent!, box.el);
+      popup.scrollTop = 0;
+    }
     rerender();
 
     if (cb.onLookupWordInfo) {
@@ -1127,7 +1218,14 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
   };
 
   const onHoverKeyDown = (e: KeyboardEvent): void => {
+    // 質問を書いている途中の、日本語入力の変換を取り消す Esc では閉じない。
+    if (e.isComposing || e.keyCode === 229) return;
     if (e.key === 'Escape') hideHoverPopup();
+  };
+  // 質問中のポップアップはカーソルが外れても残るので、外側を押したら閉じる。
+  // 動画のクリックで再生/停止が二重に切り替わらないよう、再開はユーザーに委ねる。
+  const onHoverMouseDown = (e: MouseEvent): void => {
+    if (hoverPopup && isPinned() && !e.composedPath().includes(hoverPopup)) hideHoverPopup(false);
   };
 
   // --- 行の「単語以外の場所」へのホバーで、和訳＋解説を英文の下に差し込む ---
@@ -1162,14 +1260,8 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
         ...(explanation ? { explanation: explanation.slice(0, 2000) } : {}),
       }),
       onLogin: cb.onLogin ? startLogin : undefined,
-      onFocus: () => {
-        asking = true;
-        cb.onAskStart?.();
-      },
-      // 別のウィンドウへ移っただけなら、戻ると入力欄に戻るので続きとみなす。
-      onBlur: () => {
-        if (document.hasFocus()) endAsking();
-      },
+      onFocus: startAsking,
+      onBlur: blurAsking,
       onLayout: (turn) => turn?.scrollIntoView({ block: 'nearest' }),
     });
     // 行のクリック（その場面へ移動）に伝えない。
@@ -1349,18 +1441,23 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
       const wspan = document.createElement('span');
       wspan.className = 'word';
       wspan.textContent = tok.text;
-      wspan.addEventListener('mouseenter', () => {
+      const startDwell = (): void => {
         // 表示中のポップアップは、切替先が決まるまで（または離れるまで）開いたままにする。
         clearClose();
         clearDwell();
         dwellRow = row;
-        dwellTimer = setTimeout(() => openHoverPopup(row, wspan, tok.text, entry), DWELL_MS);
-      });
+        dwellTimer = setTimeout(() => {
+          if (!isPinned()) openHoverPopup(row, wspan, tok.text, entry);
+        }, DWELL_MS);
+      };
+      wspan.addEventListener('mouseenter', startDwell);
       wspan.addEventListener('mouseleave', clearDwell);
       wspan.addEventListener('click', (e) => {
         if (!cb.onWordClick) return;
         // 行へ伝えると seekVideo が再生を再開してしまう。
         e.stopPropagation();
+        // 質問中のポップアップを閉じるために押した単語は、乗せ直さなくても続けて解説を出す。
+        if (!hoverPopup) startDwell();
         cb.onWordClick();
       });
       en.appendChild(wspan);
@@ -1593,6 +1690,7 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
   function destroy(): void {
     document.removeEventListener('fullscreenchange', onFullscreenChange, true);
     document.removeEventListener('keydown', onHoverKeyDown, true);
+    document.removeEventListener('mousedown', onHoverMouseDown, true);
     window.removeEventListener('resize', clampReopen);
     window.removeEventListener('resize', syncTopOffset);
     hideHoverPopup(false);
@@ -1607,6 +1705,7 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
 
   document.addEventListener('fullscreenchange', onFullscreenChange, true);
   document.addEventListener('keydown', onHoverKeyDown, true);
+  document.addEventListener('mousedown', onHoverMouseDown, true);
   window.addEventListener('resize', syncTopOffset);
   attach();
   const setPageVisible = (visible: boolean): void => {
