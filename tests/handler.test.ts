@@ -370,6 +370,45 @@ describe('handleRequest', () => {
     expect(res).toMatchObject({ ok: true, text: expect.stringContaining('正面から') });
   });
 
+  describe('訳語の代わりに「該当なし」と書いた応答（hamper が名詞の字幕で「V[T] 該当なし」だけが出た）', () => {
+    const hamper: WordInfo = {
+      ipa: null,
+      audioUrl: null,
+      pos: ['verb', 'noun'],
+      definitions: [
+        { pos: 'verb', defs: ['to prevent someone doing something easily'] },
+        { pos: 'noun', defs: ['a large, rectangular container with a lid'] },
+      ],
+      grammar: { noun: 'C', verb: 'T' },
+    };
+    const req = { type: 'explainSelection', selection: 'hamper', context: 'Put it in the hamper.' } as const;
+    const bad = 'V[T]: 該当なし\n説明: 対象の文脈では名詞として使われており、洗濯かごのこと。';
+
+    it('その点を伝えて聞き直し、直った応答を保存して返す', async () => {
+      const good = 'V[T]: 妨げる | [1]\nN[C]: ふた付きのかご | [2]\n説明: 洗濯かごのこと。';
+      const callAi = vi.fn<(p: AnthropicParams) => Promise<string>>().mockResolvedValueOnce(bad).mockResolvedValueOnce(good);
+      const setCached = vi.fn(async () => {});
+      const res = await handleRequest(req, deps({ callAi, setCached, getWordInfo: async () => hamper }));
+      const text =
+        'V[T]: 妨げる | to prevent someone doing something easily\n' +
+        'N[C]: ふた付きのかご | a large, rectangular container with a lid\n説明: 洗濯かごのこと。';
+      expect(res).toEqual({ ok: true, text });
+      expect(callAi).toHaveBeenCalledTimes(2);
+      expect(callAi.mock.calls[0][0].system).not.toContain('前回の応答');
+      expect(callAi.mock.calls[1][0].system).toContain('前回の応答');
+      expect(setCached).toHaveBeenCalledWith(expect.any(String), text);
+    });
+
+    it('聞き直しても直らなければ、説明は返すが保存しない', async () => {
+      const callAi = vi.fn(async () => bad);
+      const setCached = vi.fn(async () => {});
+      const res = await handleRequest(req, deps({ callAi, setCached, getWordInfo: async () => hamper }));
+      expect(res).toEqual({ ok: true, text: bad });
+      expect(callAi).toHaveBeenCalledTimes(2);
+      expect(setCached).not.toHaveBeenCalled();
+    });
+  });
+
   it('聞き直しても形式どおりでなければ、断り文を意味として返さず保存もしない', async () => {
     const setCached = vi.fn(async () => {});
     const callAi = vi.fn<HandlerDeps['callAi']>(async () => "I'm sorry, but I can't follow the output format.");

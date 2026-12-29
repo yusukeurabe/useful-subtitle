@@ -129,6 +129,23 @@ function hasGlossContent(gloss: string): boolean {
 }
 
 /**
+ * 訳語の代わりに「訳が無い」と書いた欄（「該当なし」「該当する訳なし」「N/A」）。
+ * hamper が名詞（かご）で使われた字幕で、AI が動詞の行に「V[T]: 該当なし」と書き、そのまま訳語として出た。
+ * 「該当しない」は inapplicable などの本物の訳語なので含めない。
+ */
+const PLACEHOLDER_GLOSS =
+  /^[\s(（「[［*-]*(?:該当(?:する)?(?:語義|訳語|語|訳|意味|用法|品詞|項目)?(?:は|が)?\s*(?:なし|無し|ない|ありません)|(?:訳語|訳|意味|用法)なし|N\s*\/\s*A|not applicable)(?=$|[\s。．.)）」\]］(（|｜*:：—–-])/i;
+
+/** 説明行より前に、訳語の代わりに「該当なし」などと書いた行があるか（AI に聞き直すかの判定用）。 */
+export function hasPlaceholderGloss(raw: string): boolean {
+  const lines = raw.split(/\r?\n/);
+  const end = lines.findIndex((line) => EXPL_LABEL.test(line));
+  return (end >= 0 ? lines.slice(0, end) : lines).some((line) =>
+    line.split(/[:：]/).slice(1).some((part) => PLACEHOLDER_GLOSS.test(part)),
+  );
+}
+
+/**
  * 出力の形式・手順について AI が書いた文（「品詞行の形式に従い、字幕の文脈を踏まえて出力します。」）。
  * 説明は語の意味を書く欄なので、プロンプトの用語（品詞行・説明行・品詞コード）や出力の形式に触れる文は出さない。
  */
@@ -215,10 +232,11 @@ export function cleanDefinition(raw: string): string {
 /**
  * 「日本語訳 | English definition」を分ける。英語側は "/" を含みうるので、
  * 訳語の正規化（normalizeGloss）は日本語側だけにかける。定義が無ければ definition は付けない。
+ * 「該当なし」などは訳語ではないので、訳語なし（''）として返す。
  */
 function splitGlossAndDefinition(raw: string): { gloss: string; definition?: string } {
   const [ja, ...rest] = raw.split(/\s*[|｜]\s*/);
-  const gloss = normalizeGloss(ja);
+  const gloss = PLACEHOLDER_GLOSS.test(ja) ? '' : normalizeGloss(ja);
   const definition = cleanDefinition(rest.join(' ').trim());
   return definition ? { gloss, definition } : { gloss };
 }
