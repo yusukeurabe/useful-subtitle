@@ -1,6 +1,6 @@
 import { findNewBuild } from '../shared/diskVersion';
 import { answerHoldQueries, markTabs } from '../shared/holdPlayback';
-import { findOpenPages, reloadStoppedTabs, type OpenPages } from '../shared/presence';
+import { PAGE_IDLE, findOpenPages, reloadStoppedTabs, type OpenPages } from '../shared/presence';
 
 const ALARM = 'self-update';
 /** 確認の間隔（分）。Chrome が許す最短の30秒。 */
@@ -47,7 +47,7 @@ async function restoreTabs(): Promise<void> {
   if (Date.now() - saved.at < TABS_VALID_MS) await reloadStoppedTabs(saved.ids);
 }
 
-/** 30秒ごとと、タブを閉じたときに、新しいビルドを確かめる。フォルダから読み込んだ拡張機能だけで使う（ストア版は Chrome が更新する）。 */
+/** 30秒ごとと、動画ページが使われなくなったとき、タブを閉じたときに、新しいビルドを確かめる。フォルダから読み込んだ拡張機能だけで使う（ストア版は Chrome が更新する）。 */
 export function startSelfUpdate(): void {
   const deps: SelfUpdateDeps = {
     findNewBuild,
@@ -77,6 +77,10 @@ export function startSelfUpdate(): void {
   void restoreTabs().catch(() => {});
   chrome.alarms.onAlarm.addListener((alarm) => {
     if (alarm.name === ALARM) check();
+  });
+  // 動画を止めた後、次の定期確認（最大30秒後）を待たずに切り替える。
+  chrome.runtime.onMessage.addListener((message: unknown, sender) => {
+    if (sender.id === chrome.runtime.id && (message as { type?: unknown } | null)?.type === PAGE_IDLE) check();
   });
   // 動画ページを閉じて切り替えられるようになったら、次の定期確認を待たない。
   chrome.tabs.onRemoved.addListener(check);

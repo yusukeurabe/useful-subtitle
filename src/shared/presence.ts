@@ -5,8 +5,16 @@ import { holdTab } from './holdPlayback';
  * 読み込み直すと、開いている動画ページの字幕機能はページを再読み込みするまで止まり、設定画面は閉じる。
  */
 const PRESENCE = 'presence';
-/** 画面に出ているページは、再生も操作もない時間がこれだけ続いたら読み込み直してよい。確認の間隔（30秒）と合わせて1分以内に収める。 */
-export const IDLE_MS = 20 * 1000;
+/** 読み込み直してよい状態のページが、background に新しいビルドの確認を頼む合図。 */
+export const PAGE_IDLE = 'pageIdle';
+/** ストア提出用のビルドか（build.mjs が埋め込む）。 */
+declare const __STORE_BUILD__: boolean;
+/** 画面に出ているページは、再生も操作もない時間がこれだけ続いたら読み込み直してよい。合図の間隔と合わせて10秒以内に収める。 */
+export const IDLE_MS = 5 * 1000;
+/** 合図の間隔。Chrome の定期実行（alarms）は最短30秒なので、ページの側から知らせる。 */
+export const SIGNAL_MS = 2 * 1000;
+/** 長く放置されたページは合図をやめ、background を休ませる（以後は30秒ごとの定期確認に任せる）。 */
+export const SIGNAL_LIMIT_MS = 10 * 60 * 1000;
 /** 解説や質問の答えを読んでいるページは、動きがなくてもこれだけ待つ。 */
 export const READING_MS = 3 * 60 * 1000;
 /** 休止中（省メモリ機能など）のタブは返事をしないので、待つのを打ち切る。 */
@@ -37,11 +45,20 @@ export function answerPresence(getUse: () => PageUse): void {
   for (const type of ['pointermove', 'pointerdown', 'keydown', 'wheel', 'visibilitychange', 'play', 'pause', 'ended']) {
     document.addEventListener(type, touch, { capture: true, passive: true });
   }
+  const idleFor = (): number => Date.now() - lastActive;
+  const canReload = (): boolean =>
+    !isPlaying() && idleFor() >= requiredIdleMs(getUse(), document.visibilityState === 'hidden');
   chrome.runtime.onMessage?.addListener((message: unknown, _sender, sendResponse) => {
     if ((message as { type?: unknown } | null)?.type !== PRESENCE) return;
-    const idle = !isPlaying() && Date.now() - lastActive >= requiredIdleMs(getUse(), document.visibilityState === 'hidden');
-    sendResponse({ type: PRESENCE, idle });
+    sendResponse({ type: PRESENCE, idle: canReload() });
   });
+  // ストア版は Chrome が更新するので、合図は要らない。
+  if (typeof __STORE_BUILD__ !== 'undefined' && __STORE_BUILD__) return;
+  const timer = setInterval(() => {
+    if (!chrome.runtime?.id) return clearInterval(timer); // 拡張機能が読み込み直され、このページは切り離された
+    if (idleFor() > SIGNAL_LIMIT_MS || !canReload()) return;
+    void chrome.runtime.sendMessage({ type: PAGE_IDLE }).catch(() => {});
+  }, SIGNAL_MS);
 }
 
 export interface OpenPages {
