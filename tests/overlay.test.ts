@@ -786,29 +786,34 @@ describe('createOverlay — 字幕の下の巻き戻しボタン', () => {
         { bottomPercent: 10, onBottomChange: () => {} },
       );
 
-    it('onToggleTranscript 指定時は早送りボタンとつまみの間に並ぶ', () => {
+    it('onToggleTranscript 指定時はバーの左端に並ぶ', () => {
       overlay = withList();
       const kids = [...bar().children] as HTMLElement[];
       expect(kids).toHaveLength(7);
-      expect(kids[2].classList.contains('play-toggle')).toBe(true);
-      expect(kids[4].textContent).toBe('↻10');
-      expect(kids[5].classList.contains('list-toggle')).toBe(true);
+      expect(kids[0].classList.contains('list-toggle')).toBe(true);
+      expect(kids[1].textContent).toBe('↺10');
+      expect(kids[3].classList.contains('play-toggle')).toBe(true);
+      expect(kids[5].textContent).toBe('↻10');
       expect(kids[6].classList.contains('pos-handle')).toBe(true);
-      expect(bar().classList.contains('has-list')).toBe(true);
     });
 
-    it('onToggleTranscript 未指定ならボタンを出さず、配置も従来どおり', () => {
+    it('onToggleTranscript 未指定ならボタンを出さない', () => {
       overlay = createOverlay(noopCallbacks(), { bottomPercent: 10, onBottomChange: () => {} });
       expect(listToggle()).toBeNull();
-      expect(bar().classList.contains('has-list')).toBe(false);
     });
 
-    it('再生/一時停止ボタンが中央に残るよう、ボタンありではバーの右端を 50% + 198px に合わせる', () => {
-      overlay = withList();
+    it('Ask ボタンもあるときも左端に並び、再生/一時停止ボタンが中央に残る', () => {
+      overlay = createOverlay(
+        { ...noopCallbacks(), onToggleTranscript: () => {}, onAsk: () => new Promise(() => {}) },
+        { bottomPercent: 10, onBottomChange: () => {} },
+      );
+      const kids = [...bar().children] as HTMLElement[];
+      expect(kids.map((k) => k.textContent)).toEqual(['', '↺10', '↺5', '', '↻5', '↻10', 'Ask', '⠿']);
+      expect(kids[0].classList.contains('list-toggle')).toBe(true);
       const css = shadow().querySelector('style')!.textContent ?? '';
-      // 198 = 156 + 開閉ボタン幅 36 + すき間 6
-      expect(css).toMatch(/\.list-toggle\s*\{[^}]*width:\s*36px/);
-      expect(css).toMatch(/\.rewind-bar\.has-list\s*\{[^}]*transform:\s*translateX\(calc\(-100% \+ 198px\)\)/);
+      // 206 = 156 + Ask ボタン幅 44 + すき間 6（左端の開閉ボタンは右端基準の計算に影響しない）
+      expect(css).toMatch(/\.rewind-bar\.has-ask\s*\{[^}]*transform:\s*translateX\(calc\(-100% \+ 206px\)\)/);
+      expect(css).not.toContain('has-list');
     });
 
     it('クリックで onToggleTranscript が呼ばれる', () => {

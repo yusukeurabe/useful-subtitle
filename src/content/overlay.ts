@@ -248,12 +248,12 @@ const STYLES = `
 /* 字幕の真下に置く巻き戻しボタン。.subtitle の外の別要素なので字幕が消えても残る。
    --sub-bottom は字幕の bottom（%）。36px = ボタン高さ 32px + すき間 4px で、
    字幕を一番下まで下げたときは 4px で止まり字幕に少し重なる。
-   並びは [↺10][↺5][再生/一時停止][↻5][↻10]([字幕リスト開閉])[つまみ]。再生/一時停止ボタン
+   並びは ([字幕リスト開閉])[↺10][↺5][再生/一時停止][↻5][↻10]([Ask])[つまみ]。再生/一時停止ボタン
    （幅 44px）の中心を画面中央に置くため、バーの右端を 50% + 156px に合わせる（= 自分の幅だけ
    左へずらして 156px 戻す。156 = ボタン幅の半分 22 + (すき間 6 + 早送りボタン幅 44) × 2
-   + すき間 6 + つまみ幅 28）。字幕リスト開閉ボタンがあるとき（.has-list）は 198px
-   （= 156 + 開閉ボタン幅 36 + すき間 6）。
-   ボタン幅・すき間・つまみ幅のどれかを変えたら 156px / 198px も合わせること。 */
+   + すき間 6 + つまみ幅 28）。字幕リスト開閉ボタンは左端にあり、右端が基準の
+   この計算には影響しない。Ask ボタンがあるとき（.has-ask）は 206px（= 156 + ボタン幅 44 + すき間 6）。
+   ボタン幅・すき間・つまみ幅のどれかを変えたら 156px / 206px も合わせること。 */
 .rewind-bar {
   position: fixed; left: 50%; transform: translateX(calc(-100% + 156px));
   bottom: max(4px, calc(var(--sub-bottom) - 36px));
@@ -279,8 +279,7 @@ const STYLES = `
 }
 /* 再生/一時停止ボタンの右隣（中央より少し右）に置く字幕位置のつまみ。ボタンと高さをそろえる。 */
 .rewind-bar .bar-handle { width: 28px; height: 32px; line-height: 32px; }
-.rewind-bar.has-list { transform: translateX(calc(-100% + 198px)); }
-/* 再生/一時停止ボタンの右隣に置く字幕リストの開閉ボタン。開いている間は青く点灯する。 */
+/* バーの左端に置く字幕リストの開閉ボタン。開いている間は青く点灯する。 */
 .list-toggle {
   width: 36px; min-width: 36px; padding: 0;
   display: inline-flex; align-items: center; justify-content: center;
@@ -289,7 +288,6 @@ const STYLES = `
 /* 「Ask」ボタンがあるとき（.has-ask）は、上の右端の値にボタン幅 44 + すき間 6 を足す。 */
 .ask-btn { width: 44px; padding: 0; }
 .rewind-bar.has-ask { transform: translateX(calc(-100% + 206px)); }
-.rewind-bar.has-list.has-ask { transform: translateX(calc(-100% + 248px)); }
 ${ASK_STYLES}
 /* 質問欄はポップアップの下端に貼り付け、解説が長くて中をスクロールしていても常に見えるようにする。 */
 .popup.has-ask { display: flex; flex-direction: column; padding-bottom: 0; }
@@ -406,12 +404,12 @@ export function createOverlay(callbacks: OverlayCallbacks, options: OverlayOptio
     hidePopup(false);
     callbacks.onTogglePlay?.();
   });
-  // 右側のつまみと同じものをバーの右端に置く（早送り・字幕リスト開閉ボタンのさらに右）。
+  // 右側のつまみと同じものをバーの右端に置く（早送り・Ask ボタンのさらに右）。
   // バーは --sub-bottom で字幕に付いて動くので、ドラッグ中もつまみがカーソルに追従する。
   const barHandle = makePosHandle();
   barHandle.classList.add('bar-handle');
   // 字幕リストの開閉ボタン。字幕リストが有効なとき（onToggleTranscript 指定時）だけ、
-  // 早送りボタンとつまみの間に置く。点灯は setTranscriptOpen で字幕リストに合わせる。
+  // バーの左端に置く。点灯は setTranscriptOpen で字幕リストに合わせる。
   let listToggle: HTMLButtonElement | null = null;
   const setTranscriptOpen = (open: boolean): void => {
     if (!listToggle) return;
@@ -434,7 +432,6 @@ export function createOverlay(callbacks: OverlayCallbacks, options: OverlayOptio
       onToggleTranscript();
     });
     setTranscriptOpen(false);
-    rewindBar.classList.add('has-list');
   }
   // 「Ask」ボタン。単語を選ばずに、いまの（字幕の合間なら直前の）字幕について質問する。
   let askBtn: HTMLButtonElement | null = null;
@@ -453,12 +450,12 @@ export function createOverlay(callbacks: OverlayCallbacks, options: OverlayOptio
   }
   // 再生/一時停止ボタンを挟んで、短い秒数ほど内側（中央寄り）に置く。
   rewindBar.append(
+    ...(listToggle ? [listToggle] : []),
     makeSkipBtn(10, 'back'),
     makeSkipBtn(5, 'back'),
     playToggle,
     makeSkipBtn(5, 'forward'),
     makeSkipBtn(10, 'forward'),
-    ...(listToggle ? [listToggle] : []),
     ...(askBtn ? [askBtn] : []),
     barHandle,
   );
