@@ -21,12 +21,23 @@ export function isRequest(value: unknown): value is RequestMessage {
       && (v[key] as unknown[]).every((s) => typeof s === 'string' && s.length > 0 && s.length <= 8192)
   );
   const withNeighbors = (): boolean => neighbors('before') && neighbors('after');
+  const optional = (key: string, max: number): boolean => v[key] === undefined || text(key, max);
+  // これまでの質問と答え（任意）。あれば最大 3 往復。
+  const history = (): boolean => v.history === undefined || (
+    Array.isArray(v.history) && v.history.length <= 3 && v.history.every((t: unknown) => {
+      const turn = t as { question?: unknown; answer?: unknown } | null;
+      return typeof turn?.question === 'string' && turn.question.length <= 500
+        && typeof turn.answer === 'string' && turn.answer.length <= 1500;
+    })
+  );
   switch (v.type) {
     case 'ping': return true;
     case 'login': return true;
     case 'translateLine': return text('text');
     case 'explainSentence': return text('text') && withNeighbors();
     case 'explainSelection': return text('selection', 2048) && text('context') && withNeighbors();
+    case 'askLine': return text('question', 500) && text('text') && optional('selection', 2048)
+      && optional('explanation', 2000) && history() && withNeighbors();
     case 'lookupWord': return text('text', 256);
     case 'playAudio': return text('url', 2048) && /^https:\/\/(?:dictionary\.cambridge\.org|(?:ssl\.)?gstatic\.com|api\.dictionaryapi\.dev)\//.test(v.url as string);
     default: return false;

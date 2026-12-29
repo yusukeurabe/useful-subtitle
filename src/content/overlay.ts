@@ -5,6 +5,18 @@ import { CAPTION_TEXT_SELECTORS, NETFLIX_CAPTION_SELECTORS, YOUTUBE_CAPTION_SELE
 import { cambridgeUrl, formatIpaForDisplay } from '../shared/dictionary';
 import { createListIcon, createPauseIcon, createPlayIcon, createSpeakerButton } from './icons';
 import { isUserClick } from './userClick';
+import { ASK_STYLES, createAskBox, type AskBox, type AskBoxOptions, type AskResult } from './askBox';
+import type { AskTurn } from '../shared/types';
+
+/** 質問欄から送る内容。selection は単語・フレーズの解説から質問したときだけ入る。 */
+export interface OverlayQuestion {
+  question: string;
+  history: AskTurn[];
+  sentence: string;
+  selection?: string;
+  /** 質問したときにポップアップに出ていた解説。 */
+  explanation?: string;
+}
 
 export interface OverlayCallbacks {
   /** 単語クリック or フレーズ選択が確定したとき。anchor は対象語のビューポート座標。 */
@@ -21,6 +33,12 @@ export interface OverlayCallbacks {
   onTogglePlay?: () => void;
   /** 字幕下の字幕リスト開閉ボタンが押されたとき。未指定ならボタンを出さない（字幕リスト無効時）。 */
   onToggleTranscript?: () => void;
+  /** 字幕について質問されたとき。未指定なら質問欄と「質問」ボタンを出さない。 */
+  onAsk?: (q: OverlayQuestion) => Promise<AskResult>;
+  /** 質問を書き始めたとき（書いている間に字幕が流れないよう動画を止める）。 */
+  onAskStart?: () => void;
+  /** 質問がログイン切れで失敗したときの再ログイン。 */
+  onLogin?: AskBoxOptions['onLogin'];
   /** 字幕枠にカーソルが入ったとき（字幕ホバーで一時停止用）。 */
   onHoverStart?: () => void;
   /**
@@ -265,6 +283,20 @@ const STYLES = `
   display: inline-flex; align-items: center; justify-content: center;
 }
 .list-toggle.open { background: rgba(86, 156, 255, 0.85); }
+/* 「質問」ボタンがあるとき（.has-ask）は、上の右端の値にボタン幅 44 + すき間 6 を足す。 */
+.ask-btn { width: 44px; padding: 0; }
+.rewind-bar.has-ask { transform: translateX(calc(-100% + 206px)); }
+.rewind-bar.has-list.has-ask { transform: translateX(calc(-100% + 248px)); }
+${ASK_STYLES}
+/* 質問欄はポップアップの下端に貼り付け、解説が長くて中をスクロールしていても常に見えるようにする。 */
+.popup.has-ask { display: flex; flex-direction: column; padding-bottom: 0; }
+.popup.has-ask > *, .popup .ask-turns, .popup .ask-form { flex-shrink: 0; }
+.popup .ask-form {
+  position: sticky; bottom: 0; margin: auto -28px 0 -14px; padding: 8px 14px 10px;
+  background: #1e1e1e; border-top: 1px solid #3a3a3a;
+}
+.popup .ask-turns { margin-bottom: 10px; }
+.popup .ask-line { font-weight: 700; margin-bottom: 8px; overflow-wrap: anywhere; }
 `;
 
 interface WordRef {
@@ -401,6 +433,21 @@ export function createOverlay(callbacks: OverlayCallbacks, options: OverlayOptio
     setTranscriptOpen(false);
     rewindBar.classList.add('has-list');
   }
+  // 「質問」ボタン。単語を選ばずに、いまの（字幕の合間なら直前の）字幕について質問する。
+  let askBtn: HTMLButtonElement | null = null;
+  if (callbacks.onAsk) {
+    askBtn = document.createElement('button');
+    askBtn.className = 'rewind-btn ask-btn';
+    askBtn.textContent = '質問';
+    askBtn.title = 'この字幕について質問する';
+    askBtn.addEventListener('mousedown', (e) => e.preventDefault());
+    askBtn.addEventListener('click', () => {
+      // 解説を開いているときは、その質問欄をそのまま使う。
+      if (askBox) askBox.focus();
+      else openAskPopup();
+    });
+    rewindBar.classList.add('has-ask');
+  }
   // 再生/一時停止ボタンを挟んで、短い秒数ほど内側（中央寄り）に置く。
   rewindBar.append(
     makeSkipBtn(10, 'back'),
@@ -409,6 +456,7 @@ export function createOverlay(callbacks: OverlayCallbacks, options: OverlayOptio
     makeSkipBtn(5, 'forward'),
     makeSkipBtn(10, 'forward'),
     ...(listToggle ? [listToggle] : []),
+    ...(askBtn ? [askBtn] : []),
     barHandle,
   );
 
@@ -484,6 +532,9 @@ export function createOverlay(callbacks: OverlayCallbacks, options: OverlayOptio
   // まだスケルトンだけ（結果が 1 つも届いていない）間は true。その間は高さを測り直す
   // （一文の和訳のスケルトンや発音記号が後から入るため）。
   let popupMeasuring = false;
+  let askBox: AskBox | null = null;
+  // 質問のやり取りを始めたら true。答えを読めるよう、固定した背を広げてよい。
+  let popupGrows = false;
   let currentSentence = '';
   // 現在表示中の字幕が現れた瞬間の動画位置（秒）。▶クリックでこの値にシークする。
   let currentLineVideoTime = 0;
@@ -545,6 +596,8 @@ export function createOverlay(callbacks: OverlayCallbacks, options: OverlayOptio
     if (popup && e.target !== host) hidePopup(false);
   };
   const onKeyDown = (e: KeyboardEvent): void => {
+    // 質問を書いている途中の、日本語入力の変換を取り消す Esc では閉じない。
+    if (e.isComposing || e.keyCode === 229) return;
     if (e.key === 'Escape') hidePopup();
   };
 
@@ -552,11 +605,13 @@ export function createOverlay(callbacks: OverlayCallbacks, options: OverlayOptio
     subtitle.hidden = false;
     // 字幕の合間にも押せるよう、字幕オフまで表示を保つ。
     rewindBar.hidden = false;
+    // 質問の途中で同じ字幕が描き直されただけなら、書きかけの質問や答えを消さない。
+    const keepPopup = sentence === currentSentence && askBox?.inUse() === true;
     currentSentence = sentence;
     currentLineVideoTime = videoTime;
     // 次の字幕で閉じても再開はしない（ホバー停止中に字幕が描き直された場合に
     // 勝手に再生が始まらないようにするため）。
-    hidePopup(false);
+    if (!keepPopup) hidePopup(false);
     original.replaceChildren();
     wordRefs = [];
 
@@ -644,6 +699,8 @@ export function createOverlay(callbacks: OverlayCallbacks, options: OverlayOptio
     return popup;
   };
 
+  /** 質問の答えでポップアップの背を広げる上限（画面の高さに対する割合）。 */
+  const ASK_MAX_HEIGHT_RATIO = 0.6;
   // 字幕を避けて置くとき、これより低くしか取れないなら避けるのをあきらめる（読めないほど小さくしない）。
   const MIN_AVOID_POPUP_HEIGHT = 120;
   const constrainPopupHeight = (maxHeight: number | null): void => {
@@ -692,6 +749,8 @@ export function createOverlay(callbacks: OverlayCallbacks, options: OverlayOptio
     const margin = 8;
     const bounds = youtube ? host.getBoundingClientRect() : new DOMRect(0, 0, window.innerWidth, window.innerHeight);
     const fullHeight = bounds.height - margin * 2;
+    // 下で高さの制限をいったん外すとスクロール位置が先頭に戻るので、最後に戻す。
+    const scrollTop = popup.scrollTop;
     // 内容が更新されるたびに呼ばれる。スケルトンだけの間は本来の高さを測り、
     // 結果が届いた後はその高さで背を固定して、多いぶんは中でスクロールさせる。
     // 背が伸び縮みすると、字幕の上に置いたとき（下端をそろえる）に単語・発音記号ごと上下にずれるため。
@@ -699,6 +758,9 @@ export function createOverlay(callbacks: OverlayCallbacks, options: OverlayOptio
     constrainPopupHeight(youtube ? fullHeight : null);
     const pw = popup.offsetWidth;
     if (popupMeasuring || popupFixedHeight === 0) popupFixedHeight = popup.offsetHeight;
+    else if (popupGrows) {
+      popupFixedHeight = Math.max(popupFixedHeight, Math.min(popup.offsetHeight, Math.round(bounds.height * ASK_MAX_HEIGHT_RATIO)));
+    }
     let ph = youtube ? Math.min(popupFixedHeight, fullHeight) : popupFixedHeight;
     if (!popupMeasuring) {
       constrainPopupHeight(ph);
@@ -734,6 +796,7 @@ export function createOverlay(callbacks: OverlayCallbacks, options: OverlayOptio
     left = avoidHorizontally(left, top, pw, ph, bounds, margin);
     popup.style.left = `${left}px`;
     popup.style.top = `${top}px`;
+    popup.scrollTop = scrollTop;
   };
 
   /**
@@ -779,6 +842,67 @@ export function createOverlay(callbacks: OverlayCallbacks, options: OverlayOptio
   const SKELETON_SENTENCE_TRANS_LINES = 1;
   const SKELETON_SENTENCE_EXPL_LINES = 4;
 
+  const createCloseButton = (): HTMLDivElement => {
+    const close = document.createElement('div');
+    close.className = 'close';
+    close.textContent = '×';
+    close.addEventListener('click', () => hidePopup());
+    return close;
+  };
+
+  /** いまポップアップに出ている解説（読み込み中・エラーの部分は除く）。 */
+  const shownExplanation = (): string =>
+    [popupSenses, popupBody, popupSentence]
+      .filter((el): el is HTMLDivElement => el !== null && !el.hidden && !el.querySelector('.skeleton, .err') && !el.classList.contains('err'))
+      .map((el) => (el.children.length > 0 ? [...el.children].map((c) => c.textContent).join('\n') : el.textContent))
+      .filter(Boolean)
+      .join('\n')
+      .slice(0, 2000);
+
+  /** ポップアップの一番下に質問欄を付ける。 */
+  const appendAskBox = (p: HTMLDivElement, selection?: string): void => {
+    askBox = null;
+    popupGrows = false;
+    p.classList.toggle('has-ask', callbacks.onAsk !== undefined);
+    if (!callbacks.onAsk) return;
+    const onAsk = callbacks.onAsk;
+    const sentence = currentSentence;
+    const box = createAskBox({
+      ask: (question, history) => {
+        const explanation = shownExplanation();
+        return onAsk({ question, history, sentence, ...(selection ? { selection } : {}), ...(explanation ? { explanation } : {}) });
+      },
+      onLogin: callbacks.onLogin,
+      onFocus: callbacks.onAskStart,
+      onLayout: (turn) => {
+        if (askBox !== box || !popupAnchor) return; // 閉じた・別の語へ移った後に届いた答え
+        if (turn) popupGrows = true;
+        positionPopup(popupAnchor);
+        // 最新の質問を上端に出し、答えを頭から読めるようにする。
+        if (turn && popup) popup.scrollTop = turn.offsetTop - 8;
+      },
+    });
+    askBox = box;
+    p.appendChild(box.el);
+  };
+
+  /** 単語の解説なしで、字幕一文への質問欄だけを開く。 */
+  function openAskPopup(): void {
+    if (!currentSentence) return;
+    hidePopup(false);
+    const p = ensurePopup();
+    const line = document.createElement('div');
+    line.className = 'ask-line';
+    line.lang = 'en';
+    line.textContent = currentSentence;
+    p.append(createCloseButton(), line);
+    popupAnchor = (subtitle.hidden ? rewindBar : subtitle).getBoundingClientRect();
+    appendAskBox(p);
+    popupGrows = true;
+    positionPopup(popupAnchor);
+    askBox?.focus();
+  }
+
   // ヘッダ（×・選択語・🔊・IPA・Cambridge）は安定して残り、AI の結果が入る場所はスケルトン→結果/エラーへ差し替える。
   function openPopup(anchor: DOMRect, selection: string): number {
     popupGeneration++;
@@ -790,11 +914,7 @@ export function createOverlay(callbacks: OverlayCallbacks, options: OverlayOptio
     popupSelection = selection;
     popupAudioUrl = null;
 
-    const close = document.createElement('div');
-    close.className = 'close';
-    close.textContent = '×';
-    close.addEventListener('click', () => hidePopup());
-    p.appendChild(close);
+    p.appendChild(createCloseButton());
 
     // 1 行目＝単語・🔊・発音記号（取得後のみ表示）・Cambridge へのリンク。
     const head = document.createElement('div');
@@ -843,6 +963,7 @@ export function createOverlay(callbacks: OverlayCallbacks, options: OverlayOptio
     popupSentence.className = 'sentence';
     popupSentence.hidden = true;
     p.appendChild(popupSentence);
+    appendAskBox(p, selection);
 
     positionPopup(anchor);
     return popupGeneration;
@@ -987,6 +1108,8 @@ export function createOverlay(callbacks: OverlayCallbacks, options: OverlayOptio
     popupAudioUrl = null;
     popupFixedHeight = 0;
     popupMeasuring = false;
+    askBox = null;
+    popupGrows = false;
     clearHighlight();
     if (wasOpen && !inSubtitle) callbacks.onHoverEnd?.({ resume });
   }

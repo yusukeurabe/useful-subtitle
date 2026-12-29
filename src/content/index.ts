@@ -4,12 +4,13 @@ import { tokenizeLine } from '../shared/tokenize';
 import { toTrueCase } from '../shared/truecase';
 import { startCaptionObserver } from './captionObserver';
 import { createOverlay, type Overlay } from './overlay';
-import { createTranscriptPanel, type TranscriptError, type TranscriptPanel } from './transcriptPanel';
+import { createTranscriptPanel, type TranscriptError, type TranscriptLoginResult, type TranscriptPanel } from './transcriptPanel';
 import { createTranscriptRecorder, createRollingTranscriptRecorder } from './transcriptRecorder';
 import { runLookup } from './interaction';
 import { playPronunciation } from './audio';
 import { fetchWordInfo } from './word';
 import { findVideo, forwardVideo, pauseElement, pauseVideo, resumeVideo, rewindVideo, seekVideo, togglePlayVideo } from './videoControl';
+import type { AskResult } from './askBox';
 import { createHoverPause } from './hoverPause';
 import { createCaptionTimeline } from './captionContext';
 import { createLineStartTracker } from './lineStart';
@@ -17,7 +18,7 @@ import { extractContentId, createTitleSwitchDetector } from './contentIdentity';
 import { sendRequest } from '../shared/messages';
 import { answerPresence } from '../shared/presence';
 import { parseExplanation, parseSentenceMeaning } from '../shared/explanation';
-import type { ErrorResponse } from '../shared/types';
+import type { AskLineRequest, ErrorResponse } from '../shared/types';
 
 /** 本編とみなす動画の最低尺（秒）。広告・プレビューはこれより短い（作品切替の判定と同じ値）。 */
 const MAIN_VIDEO_MIN_SECONDS = 300;
@@ -64,6 +65,24 @@ async function main(): Promise<void> {
     const video = findVideo();
     if (video && e.target === video) lineStart.seeked(video.currentTime);
   }, true);
+  // 解説のエラー。Claude サブスク接続の AUTH なら「ブラウザでログイン」ボタンを出す
+  // （単語クリックのポップアップと同じ条件。API キーの AUTH はキーの誤りなので出さない）。
+  const loginableError = (res: ErrorResponse): TranscriptError =>
+    res.code === 'AUTH' && settings.provider === 'claude-subscription'
+      ? { ok: false, error: res.error, login: true }
+      : { ok: false, error: res.error };
+  const login = async (): Promise<TranscriptLoginResult> => {
+    const res = await sendRequest({ type: 'login' });
+    if (res.ok) return { ok: true };
+    // ログインの失敗（AUTH）と取り消し（CANCELED）だけ押し直せる。拡張の再読み込みなどは押しても直らない。
+    return { ok: false, error: res.error, retry: res.code === 'AUTH' || res.code === 'CANCELED' };
+  };
+  const askLine = async (req: Omit<AskLineRequest, 'type'>): Promise<AskResult> => {
+    const res = await sendRequest({ type: 'askLine', ...req });
+    return res.ok ? { ok: true, text: res.text } : loginableError(res);
+  };
+  // 質問を書いている間は止める。字幕ホバーの一時停止が使えるなら同じ仕組みで止め、閉じたら再開する。
+  const pauseForAsk = (): void => (hoverPause ? hoverPause.start() : pauseVideo());
   let overlay!: Overlay;
   overlay = createOverlay(
     {
@@ -76,6 +95,9 @@ async function main(): Promise<void> {
       onTogglePlay: togglePlayVideo,
       // 字幕リストが有効なときだけ、字幕下に開閉ボタンを出す。
       onToggleTranscript: settings.showTranscriptPanel ? () => panel?.toggleOpen() : undefined,
+      onAsk: ({ sentence, ...q }) => askLine({ ...q, text: sentence, ...timeline.neighbors(sentence, currentLineTime) }),
+      onAskStart: pauseForAsk,
+      onLogin: login,
       onHoverStart: () => hoverPause?.start(),
       onHoverEnd: (opts) => hoverPause?.end(opts),
     },
@@ -117,12 +139,6 @@ async function main(): Promise<void> {
     recorder.reset();
     rollingRecorder.reset();
   };
-  // 字幕一覧の解説のエラー。Claude サブスク接続の AUTH なら「ブラウザでログイン」ボタンを出す
-  // （単語クリックのポップアップと同じ条件。API キーの AUTH はキーの誤りなので出さない）。
-  const transcriptError = (res: ErrorResponse): TranscriptError =>
-    res.code === 'AUTH' && settings.provider === 'claude-subscription'
-      ? { ok: false, error: res.error, login: true }
-      : { ok: false, error: res.error };
   panel = settings.showTranscriptPanel
     ? createTranscriptPanel({
         onSeek: seekVideo,
@@ -134,22 +150,19 @@ async function main(): Promise<void> {
             context: sentence,
             ...neighbors,
           });
-          if (!res.ok) return transcriptError(res);
+          if (!res.ok) return loginableError(res);
           const { senses, explanation, verbBase } = parseExplanation(res.text);
           return verbBase ? { ok: true, senses, explanation, verbBase } : { ok: true, senses, explanation };
         },
         onExplain: async (sentence, neighbors) => {
           const res = await sendRequest({ type: 'explainSentence', text: sentence, ...neighbors });
-          if (!res.ok) return transcriptError(res);
+          if (!res.ok) return loginableError(res);
           const { translation, explanation } = parseSentenceMeaning(res.text);
           return { ok: true, translation, explanation };
         },
-        onLogin: async () => {
-          const login = await sendRequest({ type: 'login' });
-          if (login.ok) return { ok: true };
-          // ログインの失敗（AUTH）と取り消し（CANCELED）だけ押し直せる。拡張の再読み込みなどは押しても直らない。
-          return { ok: false, error: login.error, retry: login.code === 'AUTH' || login.code === 'CANCELED' };
-        },
+        onAsk: ({ sentence, neighbors, ...q }) => askLine({ ...q, text: sentence, ...neighbors }),
+        onAskStart: pauseForAsk,
+        onLogin: login,
         onLookupWordInfo: fetchWordInfo,
         onPlayAudio: (word, audioUrl) => void playPronunciation(word, audioUrl),
         onClearHistory: clearHistory,

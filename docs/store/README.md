@@ -36,7 +36,7 @@ Prime Video・YouTube・Netflix の英語字幕で、英語を学ぶための拡
 Anthropic の API キー（従量課金）、または Mac にインストールした Claude Code と対応する Claude の契約が必要です。Claude の利用料は利用者の負担です。
 
 【データの送信】
-翻訳・解説・発音のため、表示された字幕と選んだ語句を Anthropic へ、調べる単語を Cambridge Dictionary と dictionaryapi.dev へ送ります。設定画面で同意するまで送信しません。開発者のサーバーには送りません。
+翻訳・解説・発音のため、表示された字幕と選んだ語句、質問欄に書いた質問を Anthropic へ、調べる単語を Cambridge Dictionary と dictionaryapi.dev へ送ります。設定画面で同意するまで送信しません。開発者のサーバーには送りません。
 
 Amazon、YouTube、Netflix、Anthropic、Cambridge University Press とは関係のない、個人が開発した拡張機能です。
 ```

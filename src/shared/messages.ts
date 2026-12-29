@@ -4,6 +4,7 @@ import type {
   TranslateLineRequest,
   ExplainSelectionRequest,
   ExplainSentenceRequest,
+  AskLineRequest,
   PingRequest,
   LoginRequest,
   LookupWordRequest,
@@ -50,7 +51,7 @@ export function normalizeSendError(
 export function sendRequest(req: LookupWordRequest): Promise<WordInfoResponse | ErrorResponse>;
 export function sendRequest(req: PlayAudioRequest): Promise<AudioResponse | ErrorResponse>;
 export function sendRequest(
-  req: TranslateLineRequest | ExplainSelectionRequest | ExplainSentenceRequest | PingRequest | LoginRequest,
+  req: TranslateLineRequest | ExplainSelectionRequest | ExplainSentenceRequest | AskLineRequest | PingRequest | LoginRequest,
 ): Promise<ResponseMessage>;
 export async function sendRequest(
   req: RequestMessage,
