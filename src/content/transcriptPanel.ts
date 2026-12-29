@@ -748,7 +748,7 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
 
   // --- ホバーで単語＋文の意味を 2 段で表示するポップアップ ---
   // 上段＝単語の意味（onExplainWord）、下段＝その単語を含む字幕一文の意味（onExplain）。
-  // 何ms乗せ続けたら出すか。初回の単語・別の単語への切り替え・行の単語以外の場所で共通。
+  // 何ms乗せ続けたら出すか（クリックしたときは待たない）。初回の単語・別の単語への切り替え・行の単語以外の場所で共通。
   // 通りがかりの表示や、ポップアップへカーソルを運ぶ途中の切り替わりを防ぐ。
   const DWELL_MS = 1000;
   const CLOSE_GRACE_MS = 200; // 離れてから閉じるまでの猶予
@@ -1464,8 +1464,11 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
         if (!cb.onWordClick) return;
         // 行へ伝えると seekVideo が再生を再開してしまう。
         e.stopPropagation();
-        // 質問中のポップアップを閉じるために押した単語は、乗せ直さなくても続けて解説を出す。
-        if (!hoverPopup) startDwell();
+        // クリックは通りがかりではないので、DWELL_MS を待たずにすぐ出す（別の単語を表示中なら切り替える）。
+        // すでにこの単語を表示しているときは、取り直さずそのまま残す。
+        clearClose();
+        clearDwell();
+        if (!isPinned() && !(hoverPopup && targetWord === wspan)) openHoverPopup(row, wspan, tok.text, entry);
         cb.onWordClick();
       });
       en.appendChild(wspan);
