@@ -158,8 +158,10 @@ const STYLES = `
 .popup .head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin: 0 0 8px; }
 .popup .head .sel-word { font-weight: 700; color: #8ab4ff; overflow-wrap: anywhere; }
 .popup .head .act-link { margin-left: auto; }
-/* 変化形のときの「→ 原形 🔊 発音記号」。元の形の下の行に、Cambridge のリンクと並べる。 */
-.popup .head .base-break { flex-basis: 100%; height: 0; margin-bottom: -4px; }
+/* 変化形のときの「→ 原形 🔊 発音記号」。元の形の下の行に、Cambridge のリンクと並べる。
+   改行用の要素の上下に行間が1つずつ入るので、行間は 3px にして2行の間を 6px にする。 */
+.popup .head:has(.base-break) { row-gap: 3px; }
+.popup .head .base-break { flex-basis: 100%; height: 0; }
 .popup .head .base { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
 .popup .head .base[hidden] { display: none; }
 .popup .head .base-arrow { color: #888; }
