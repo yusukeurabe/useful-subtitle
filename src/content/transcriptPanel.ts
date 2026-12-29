@@ -6,6 +6,7 @@ import { findMatches, stepMatch, type SearchMatch } from './transcriptSearch';
 import { isYouTube, shieldFromNetflixPlayer } from './site';
 import { pickNeighbors } from './captionContext';
 import type { AskTurn, CaptionNeighbors } from '../shared/types';
+import type { PageUse } from '../shared/presence';
 import { ASK_STYLES, createAskBox, type AskBox, type AskResult } from './askBox';
 import { isUserClick } from './userClick';
 
@@ -118,6 +119,8 @@ export interface TranscriptPanel {
   clear(keep?: (entry: TranscriptEntry) => boolean): void;
   /** 開いて表示中のパネル（カード）のビューポート座標。閉じている・非表示なら null。字幕のポップアップを被せないため。 */
   occupiedRect(): DOMRect | null;
+  /** 自動更新の切り替えを待たせる必要があるか（質問欄を使っている・解説を開いている・リストにカーソルを乗せている）。 */
+  pageUse(): PageUse;
   destroy(): void;
 }
 
@@ -672,6 +675,7 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
    */
   interface RowMeaning {
     el: HTMLDivElement | null;
+    ask: AskBox | null;
     state: 'loading' | 'done' | 'error' | null;
     seq: number;
     retryArmed: boolean;
@@ -1248,13 +1252,14 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
     if (rm.el?.contains(shadow.activeElement)) endAsking();
     rm.el?.remove();
     rm.el = null;
+    rm.ask = null;
     rm.state = null;
   };
 
   /** 行の和訳＋解説の下に置く質問欄。 */
-  const createRowAskBox = (item: RowItem, explanation: string): HTMLDivElement => {
+  const createRowAskBox = (item: RowItem, explanation: string): AskBox => {
     const onAsk = cb.onAsk!;
-    const { el } = createAskBox({
+    const box = createAskBox({
       ask: (question, history) => onAsk({
         question, history, sentence: item.entry.english, neighbors: neighborsOf(item.entry),
         ...(explanation ? { explanation: explanation.slice(0, 2000) } : {}),
@@ -1265,8 +1270,8 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
       onLayout: (turn) => turn?.scrollIntoView({ block: 'nearest' }),
     });
     // 行のクリック（その場面へ移動）に伝えない。
-    el.addEventListener('click', (e) => e.stopPropagation());
-    return el;
+    box.el.addEventListener('click', (e) => e.stopPropagation());
+    return box;
   };
 
   /** 差し込み表示の中身を描く。null=取得中、ok=false=エラー、ok=true=和訳＋解説。 */
@@ -1295,7 +1300,10 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
       expl.textContent = res.explanation;
       el.appendChild(expl);
     }
-    if (cb.onAsk) el.appendChild(createRowAskBox(item, [res.translation, res.explanation].filter(Boolean).join('\n')));
+    if (cb.onAsk) {
+      item.rm.ask = createRowAskBox(item, [res.translation, res.explanation].filter(Boolean).join('\n'));
+      el.appendChild(item.rm.ask.el);
+    }
     // 描くものが無ければ空の枠を残さない（state は done のままなので再要求もしない）。
     if (!el.firstChild) {
       el.remove();
@@ -1408,7 +1416,7 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
     const ja = document.createElement('div');
     ja.className = 'ja';
 
-    entriesById.set(entry.id, { entry, row, en, ja, rm: { el: null, state: null, seq: 0, retryArmed: false } });
+    entriesById.set(entry.id, { entry, row, en, ja, rm: { el: null, ask: null, state: null, seq: 0, retryArmed: false } });
     renderWords(entry, row, en);
 
     row.append(en, ja);
@@ -1718,6 +1726,12 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
     clear,
     setVisible: setPageVisible,
     toggleOpen: () => setVisible(!open),
+    pageUse: () => {
+      const uses = [hoverAsk, ...[...entriesById.values()].map(({ rm }) => rm.ask)].map((box) => box?.use() ?? null);
+      if (uses.includes('asking')) return 'asking';
+      if (uses.includes('asked')) return 'asked';
+      return hoverPopup || uses.includes('reading') || panelHost.matches(':hover') ? 'reading' : null;
+    },
     occupiedRect: () => {
       if (!open || host.style.display === 'none' || !host.isConnected) return null;
       const r = panelHost.getBoundingClientRect();

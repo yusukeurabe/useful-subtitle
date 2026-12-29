@@ -55,7 +55,7 @@ export function startSelfUpdate(): void {
     showPending: async (version) => {
       await chrome.action.setBadgeText({ text: version ? 'NEW' : '' });
       await chrome.action.setTitle({
-        title: version ? '更新あり: 動画の再生が止まると自動で切り替わります' : 'Useful Subtitle 設定を開く',
+        title: version ? '更新あり: 動画を止めて少し待つと自動で切り替わります' : 'Useful Subtitle 設定を開く',
       });
     },
     getAttempt: async () => (await chrome.storage.local.get(ATTEMPT_KEY))[ATTEMPT_KEY] as string | undefined,

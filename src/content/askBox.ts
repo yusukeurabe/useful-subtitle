@@ -1,4 +1,5 @@
 import type { AskTurn } from '../shared/types';
+import type { PageUse } from '../shared/presence';
 import { isUserClick } from './userClick';
 
 /** 質問の結果。login=true は Claude サブスク接続の再ログインで直る失敗。 */
@@ -21,6 +22,8 @@ export interface AskBox {
   focus(): void;
   /** 書きかけ・やり取りがある、または入力中か（字幕の描き直しで消さないため）。 */
   inUse(): boolean;
+  /** 自動更新の切り替えを待たせる必要があるか。 */
+  use(): PageUse;
 }
 
 /** 受け取り側（requestBoundary）の上限と合わせる。接続プログラムに渡せる長さ（16384 字）に収めるため。 */
@@ -193,5 +196,10 @@ export function createAskBox(opts: AskBoxOptions): AskBox {
     el,
     focus: () => input.focus({ preventScroll: true }),
     inUse: () => focused || pending || turns.hasChildNodes() || input.value.trim() !== '',
+    use: () => {
+      if (pending || input.value.trim() !== '') return 'asking';
+      if (turns.hasChildNodes()) return 'asked';
+      return focused ? 'reading' : null;
+    },
   };
 }

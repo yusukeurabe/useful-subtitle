@@ -16,7 +16,7 @@ import { createCaptionTimeline } from './captionContext';
 import { createLineStartTracker } from './lineStart';
 import { extractContentId, createTitleSwitchDetector } from './contentIdentity';
 import { sendRequest } from '../shared/messages';
-import { answerPresence } from '../shared/presence';
+import { answerPresence, type PageUse } from '../shared/presence';
 import { parseExplanation, parseSentenceMeaning } from '../shared/explanation';
 import type { AskLineRequest, ErrorResponse } from '../shared/types';
 
@@ -25,6 +25,9 @@ const MAIN_VIDEO_MIN_SECONDS = 300;
 /** 同時に出た字幕を別の行に分けたとき、1 回の更新で個別に訳す行数と 1 行の長さの上限。 */
 const MAX_SEPARATE_TRANSLATIONS = 2;
 const MAX_SEPARATE_TRANSLATION_CHARS = 300;
+
+/** いまの使い方。字幕の画面ができるまでは何も使っていない。 */
+let pageUse = (): PageUse => null;
 
 async function main(): Promise<void> {
   const settings = await getSettings();
@@ -176,6 +179,10 @@ async function main(): Promise<void> {
       })
     : null;
   panel?.setVisible(!idSite);
+  pageUse = () => {
+    const uses = [overlay.pageUse(), panel?.pageUse() ?? null];
+    return (['asking', 'asked', 'reading'] as const).find((use) => uses.includes(use)) ?? null;
+  };
   let entryId = 0;
   // Prime は作品コード＋本編の尺、YouTube・Netflix は動画 ID のみで切り替えを判定する。
   const titleSwitch = createTitleSwitchDetector({ useDuration: !idSite });
@@ -394,5 +401,5 @@ async function main(): Promise<void> {
   console.info('[Useful Subtitle] active on', location.hostname);
 }
 
-answerPresence();
+answerPresence(() => pageUse());
 void main();
