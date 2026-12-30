@@ -223,6 +223,10 @@ describe('字幕リストの質問欄', () => {
       el.dispatchEvent(new MouseEvent('mouseenter'));
       await vi.advanceTimersByTimeAsync(1000);
     };
+    const click = async (el: HTMLElement): Promise<void> => {
+      el.click();
+      await vi.advanceTimersByTimeAsync(0);
+    };
     const leave = async (): Promise<void> => {
       root().querySelector('.row')!.dispatchEvent(new MouseEvent('mouseleave'));
       root().querySelector('.host')!.dispatchEvent(new MouseEvent('mouseleave'));
@@ -239,7 +243,7 @@ describe('字幕リストの質問欄', () => {
       panel.toggleOpen();
       panel.append({ id: 1, english: 'Hello there.', videoTime: 1 });
       root().querySelector('.host')!.dispatchEvent(new MouseEvent('mouseenter'));
-      await hover(words()[0]!);
+      await click(words()[0]!);
     });
 
     it('書きかけは解説の到着でも消えず、語句と解説を添えて質問できる', async () => {
@@ -283,7 +287,7 @@ describe('字幕リストの質問欄', () => {
       document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
       expect(popup()).toBeNull();
       expect(onHoverEnd.mock.calls).toEqual([[{ resume: false }]]);
-      await hover(words()[0]!);
+      await click(words()[0]!);
       type(popup()!, 'q');
       words()[1]!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, composed: true }));
       words()[1]!.click();
