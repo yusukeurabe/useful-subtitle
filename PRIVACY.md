@@ -14,7 +14,7 @@ Useful Subtitle は、Prime Video・YouTube・Netflix の英語字幕を翻訳�
 | Anthropic の API キー（API 方式のみ） | Anthropic での認証 | Anthropic |
 | 調べる単語 | 発音・品詞・定義の取得 | Cambridge Dictionary、dictionaryapi.dev |
 
-- 「字幕一文の日本語訳も併記」が ON の間は、表示された字幕を自動で送ります。
+- 「字幕一文の日本語訳も併記」が ON の間は、表示された字幕を、その前後の字幕と一緒に自動で送ります。
 - Claude サブスク方式では、利用者が自分の Mac に登録した接続プログラムと Claude Code を経由して Anthropic へ送ります。
 - YouTube の自動字幕では、プレイヤーが読み込んだ字幕データを、同じ URL で YouTube からもう一度読み込みます。
 - 発音の音声は、Cambridge Dictionary、dictionaryapi.dev、Google（gstatic.com）から読み込みます。

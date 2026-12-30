@@ -277,7 +277,11 @@ it('integrates immediate English, debounce, stale response guards, ads and same-
     vi.advanceTimersByTime(100);
   }
   expect(mocks.request).toHaveBeenCalledTimes(sent + 1);
-  expect(mocks.request).toHaveBeenLastCalledWith({ type: 'translateLine', text: 'Rolling 14' });
+  // 和訳は文脈で変わるので、直前の字幕も一緒に渡す。
+  expect(mocks.request).toHaveBeenLastCalledWith({
+    type: 'translateLine', text: 'Rolling 14',
+    before: ['Rolling 8', 'Rolling 9', 'Rolling 10', 'Rolling 11', 'Rolling 12', 'Rolling 13'],
+  });
   emit(null, context);
 });
 

@@ -70,7 +70,7 @@ describe('boundary + handler + native scheduler', () => {
   });
   it('retires the prior queue synchronously even while the newest cache read is unresolved', async () => {
     let resolve!: (value: string) => void;
-    const h = harness({ getCached: async key => key.endsWith('␟B')
+    const h = harness({ getCached: async key => key.includes('␟B␟')
       ? new Promise<string>(yes => { resolve = yes; }) : undefined });
     const active = h.send('X', 2); await flush();
     const pending = h.send('A'); await flush();

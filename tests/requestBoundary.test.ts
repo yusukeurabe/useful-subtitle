@@ -27,7 +27,7 @@ describe('runtime boundary', () => {
   it.each([
     { type: 'explainSelection', selection: 'a', context: 'b', after: 'c' },
     { type: 'explainSelection', selection: 'a', context: 'b', before: [1] },
-    { type: 'explainSentence', text: 'a', after: ['x', 'x', 'x', 'x', 'x'] },
+    { type: 'explainSentence', text: 'a', after: Array(9).fill('x') },
     { type: 'explainSentence', text: 'a', before: [''] },
   ])('rejects malformed neighboring captions %j', value => {
     expect(isRequest(value)).toBe(false);

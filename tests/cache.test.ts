@@ -10,6 +10,11 @@ describe('makeCacheKey', () => {
     expect(a).toBe(b);
   });
 
+  it('同じ字幕でも、前後の字幕が違えば和訳を別に保存する', () => {
+    const key = (before: string[]) => makeCacheKey({ type: 'translateLine', text: 'Right.', before }, model, 'ja');
+    expect(key(['Turn left?'])).not.toBe(key(['You lied to me.']));
+  });
+
   it('differs between translateLine and explainSelection', () => {
     const t = makeCacheKey({ type: 'translateLine', text: 'run' }, model, 'ja');
     const e = makeCacheKey(

@@ -6,7 +6,12 @@ const at = (text: string, videoTime: number) => ({ text, videoTime });
 describe('pickNeighbors', () => {
   const list = [at('A', 0), at('B', 2), at('C', 4), at('D', 6), at('E', 8)];
 
-  it('前後の字幕を2件ずつ、出た順に返す', () => {
+  it('前は6件、次は2件まで返す（話の流れが分かるだけの量を渡す）', () => {
+    const long = Array.from({ length: 12 }, (_, i) => at(`L${i}`, i * 2));
+    expect(pickNeighbors(long, 8)).toEqual({ before: ['L2', 'L3', 'L4', 'L5', 'L6', 'L7'], after: ['L9', 'L10'] });
+  });
+
+  it('前後の字幕を出た順に返す', () => {
     expect(pickNeighbors(list, 2)).toEqual({ before: ['A', 'B'], after: ['D', 'E'] });
   });
 

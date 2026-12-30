@@ -24,16 +24,6 @@ const TRANSLATION_ONLY_RULE =
   '和訳全体をかぎ括弧で囲まない。文の途中で切れた字幕は、途中で切れた形のまま訳す' +
   '（良い例「訳: それらの捜査を行う工作員たちは」、悪い例「訳: 前後の字幕とつなげると、「それらの捜査を行う工作員たちは」という意味になります。」）。\n';
 
-/** 字幕一文を日本語に翻訳するためのプロンプト。 */
-export function buildTranslationPrompt(line: string): PromptParts {
-  return {
-    system:
-      'あなたはプロの字幕翻訳者です。英語の映像字幕を、自然で読みやすい日本語に翻訳します。' +
-      '訳文のみを出力し、説明・引用符・余計な前置きは付けないでください。',
-    user: `次の英語字幕を日本語に訳してください:\n${line}`,
-  };
-}
-
 const LANGUAGE_LABEL: Record<ExplanationLanguage, string> = {
   ja: '日本語',
   en: 'English',
@@ -64,6 +54,26 @@ const SPLIT_CAPTION_NOTE =
   '字幕は文やフレーズの途中で区切られ、次の字幕へ続くことがある。前後の字幕を参考として渡すので、' +
   '対象の字幕が前後の字幕と続いている場合は、つなげた文全体として意味を判断する。' +
   '前後の字幕が対象と関係なければ無視する。\n';
+
+/** 和訳を文脈に合わせる指示（前後の字幕を渡すときだけ付ける）。 */
+const CONTEXT_TRANSLATION_RULE =
+  '訳す前に前後の字幕から場面と話の流れをつかみ、代名詞の指す人や物、省略された語、多義語・スラング・皮肉の意味、口調を' +
+  '文脈に合わせて決める。前後の話と噛み合わない直訳はしない。文脈から決められないことは、勝手に補わない。\n';
+
+/** 字幕一文を日本語に翻訳するためのプロンプト。 */
+export function buildTranslationPrompt(line: string, neighbors?: CaptionNeighbors): PromptParts {
+  const role = 'あなたはプロの字幕翻訳者です。英語の映像字幕を、自然で読みやすい日本語に翻訳します。';
+  const only = '訳文のみを出力し、説明・引用符・余計な前置きは付けないでください。';
+  if (hasNeighbors(neighbors)) {
+    return {
+      system:
+        `${role}\n${CONTEXT_TRANSLATION_RULE}${SPLIT_CAPTION_NOTE}` +
+        `訳すのは「対象の字幕」の部分だけで、前後の字幕の内容は訳文に含めない。${only}`,
+      user: `${formatCaptionSequence(line, neighbors)}\n対象の字幕を日本語に訳してください。`,
+    };
+  }
+  return { system: role + only, user: `次の英語字幕を日本語に訳してください:\n${line}` };
+}
 
 /**
  * 字幕一文（context）の中の語句（selection）の意味を解説するためのプロンプト。
@@ -322,6 +332,7 @@ export function buildSentenceMeaningPrompt(
         '対象の字幕について、次の厳密な2行形式で出力してください（前置き・引用符・装飾は付けない）。\n' +
         '訳: 対象の字幕の部分だけを、前後の字幕を踏まえた正しい意味で自然な日本語に訳す。' +
         '前後の字幕の内容は訳に含めない。\n' +
+        CONTEXT_TRANSLATION_RULE +
         TRANSLATION_ONLY_RULE +
         `説明: ${label}で、文に含まれるイディオム・句動詞・文法・ニュアンスを簡潔に（2〜4文）。` +
         '文やフレーズが前後の字幕にまたがっている場合は、どの語句と続いて全体でどういう意味になるかも補足する。\n' +

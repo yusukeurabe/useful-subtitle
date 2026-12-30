@@ -32,7 +32,11 @@ const EXPLANATION_PROMPT_VERSION = 'v17';
  * explainSentence プロンプトのバージョン。v1 は前後の字幕を渡す前の形式（バージョン欄なし）。
  * 形式を変えたら上げる。
  */
-const SENTENCE_PROMPT_VERSION = 'v2';
+// v3: 代名詞・多義語・口調を前後の字幕に合わせて訳させる。
+const SENTENCE_PROMPT_VERSION = 'v3';
+
+/** translateLine プロンプトのバージョン。v1 は前後の字幕を渡さず一文だけで訳していた（バージョン欄なし）。 */
+const TRANSLATION_PROMPT_VERSION = 'v2';
 
 /** 前後の字幕の区切り（字幕に出にくい Record Separator）。 */
 const LIST_SEP = '␞';
@@ -53,7 +57,7 @@ export function makeCacheKey(
   provider: AiProvider = 'anthropic',
 ): string {
   if (req.type === 'translateLine') {
-    return ['t', provider, model, language, req.text].join(SEP);
+    return ['t', TRANSLATION_PROMPT_VERSION, provider, model, language, req.text, ...neighborParts(req)].join(SEP);
   }
   if (req.type === 'explainSentence') {
     return ['s', SENTENCE_PROMPT_VERSION, provider, model, language, req.text, ...neighborParts(req)].join(SEP);

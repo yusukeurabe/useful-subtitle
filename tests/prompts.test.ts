@@ -7,6 +7,13 @@ import {
 } from '../src/shared/prompts';
 
 describe('buildTranslationPrompt', () => {
+  it('前後の字幕を渡すと、文脈に合わせて対象の字幕だけを訳すよう頼む', () => {
+    const { system, user } = buildTranslationPrompt("He's toast.", { before: ['The boss found out.'], after: ['Poor guy.'] });
+    expect(user).toContain('前の字幕: "The boss found out."\n対象の字幕: "He\'s toast."\n次の字幕: "Poor guy."');
+    expect(system).toContain('文脈に合わせて決める');
+    expect(system).toContain('前後の字幕の内容は訳文に含めない');
+  });
+
   it('puts the subtitle line into the user message', () => {
     const { user } = buildTranslationPrompt('How are you doing today?');
     expect(user).toContain('How are you doing today?');

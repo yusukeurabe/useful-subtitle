@@ -12,7 +12,7 @@ import { fetchBaseWord, fetchWordInfo } from './word';
 import { findVideo, forwardVideo, pauseElement, pauseVideo, resumeVideo, rewindVideo, seekVideo, togglePlayVideo } from './videoControl';
 import type { AskResult } from './askBox';
 import { createHoverPause } from './hoverPause';
-import { createCaptionTimeline } from './captionContext';
+import { BEFORE_COUNT, createCaptionTimeline } from './captionContext';
 import { createLineStartTracker } from './lineStart';
 import { extractContentId, createTitleSwitchDetector } from './contentIdentity';
 import { sendRequest } from '../shared/messages';
@@ -365,18 +365,27 @@ async function main(): Promise<void> {
     );
     // 同時に出る台詞はふつう 2 つまで。ページに字幕要素が大量にあっても訳のリクエストを
     // 増やしすぎないよう、個別に訳すのは 1 回の更新につき数行の短い文までにする。
+    const shownTexts = lines.map((line) => (settings.truecaseSubtitle ? toTrueCase(line) : line));
     for (const entry of separateEntries.slice(0, MAX_SEPARATE_TRANSLATIONS)) {
       if (entry.english.length > MAX_SEPARATE_TRANSLATION_CHARS) continue;
-      void sendRequest({ type: 'translateLine', text: entry.english }).then((res) => {
+      // 同時に出ている字幕のうち先に並ぶものは、この行の直前の台詞として渡す。
+      const at = shownTexts.indexOf(entry.english);
+      const { before = [], after } = timeline.neighbors(text, videoTime);
+      const previous = [...before, ...shownTexts.slice(0, Math.max(0, at))].filter((t) => t !== entry.english).slice(-BEFORE_COUNT);
+      void sendRequest({
+        type: 'translateLine', text: entry.english,
+        ...(previous.length ? { before: previous } : {}), ...(after ? { after } : {}),
+      }).then((res) => {
         if (res.ok && validSession() && requestHistoryGeneration === historyGeneration) {
           panel?.setTranslation(entry.id, res.text, entry.english);
         }
       });
     }
+    // 和訳は文脈で変わるので、前後の字幕も渡して訳させる。
     const translate = (): void => {
       translationTimer = undefined;
       if (!validSession() || version !== lineVersion) return;
-      void sendRequest({ type: 'translateLine', text }).then((res) => {
+      void sendRequest({ type: 'translateLine', text, ...timeline.neighbors(text, videoTime) }).then((res) => {
         if (!validSession()) return;
         if (res.ok && recordedId !== null && requestHistoryGeneration === historyGeneration) {
           panel?.setTranslation(recordedId, res.text, text);

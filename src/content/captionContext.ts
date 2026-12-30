@@ -6,8 +6,10 @@ export interface TimedCaption {
   videoTime: number;
 }
 
-/** 前後それぞれ何件まで渡すか。文が3枚以上にまたがることは少ないので2件で足りる。 */
-export const NEIGHBOR_COUNT = 2;
+/** 前の字幕を何件まで渡すか。文のつながりだけでなく、誰が何の話をしているかが分かるだけの量にする。 */
+export const BEFORE_COUNT = 6;
+/** 次の字幕を何件まで渡すか。文の続きが分かれば足りる（初めて見る場面ではまだ出ていない）。 */
+export const AFTER_COUNT = 2;
 /**
  * 前後の字幕として扱う時間の幅（秒）。これより離れた字幕は別の場面・別の会話とみなして渡さない
  * （無関係な字幕で AI の判断を濁さないため）。隣り合う字幕どうしの間隔で測る。
@@ -15,20 +17,21 @@ export const NEIGHBOR_COUNT = 2;
 export const NEIGHBOR_GAP_SEC = 8;
 
 /**
- * 時刻順に並んだ字幕の index 番目について、前後の字幕を最大 count 件ずつ取り出す。
+ * 時刻順に並んだ字幕の index 番目について、前の字幕を最大 beforeCount 件、次の字幕を最大 afterCount 件取り出す。
  * 隣との間隔が gapSec を超えたところで打ち切る。空欄はフィールドごと省く。
  */
 export function pickNeighbors(
   list: readonly TimedCaption[],
   index: number,
-  count = NEIGHBOR_COUNT,
+  beforeCount = BEFORE_COUNT,
+  afterCount = AFTER_COUNT,
   gapSec = NEIGHBOR_GAP_SEC,
 ): CaptionNeighbors {
   const target = list[index];
   if (!target) return {};
   const before: string[] = [];
   let edge = target.videoTime;
-  for (let i = index - 1; i >= 0 && before.length < count; i--) {
+  for (let i = index - 1; i >= 0 && before.length < beforeCount; i--) {
     const c = list[i]!;
     if (edge - c.videoTime > gapSec) break;
     if (c.text !== target.text) before.unshift(c.text);
@@ -36,7 +39,7 @@ export function pickNeighbors(
   }
   const after: string[] = [];
   edge = target.videoTime;
-  for (let i = index + 1; i < list.length && after.length < count; i++) {
+  for (let i = index + 1; i < list.length && after.length < afterCount; i++) {
     const c = list[i]!;
     if (c.videoTime - edge > gapSec) break;
     if (c.text !== target.text) after.push(c.text);

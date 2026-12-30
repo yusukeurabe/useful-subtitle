@@ -258,7 +258,7 @@ export async function handleRequest(
 
     const prompt =
       req.type === 'translateLine'
-        ? buildTranslationPrompt(req.text)
+        ? buildTranslationPrompt(req.text, req)
         : req.type === 'explainSentence'
           ? buildSentenceMeaningPrompt(req.text, settings.explanationLanguage, req)
           : buildExplanationPrompt(req.selection, req.context, settings.explanationLanguage, req, dictionary?.pos, candidates, verbBase?.word);

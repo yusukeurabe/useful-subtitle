@@ -15,9 +15,9 @@ export function isRequest(value: unknown): value is RequestMessage {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const v = value as Record<string, unknown>;
   const text = (key: string, max = 8192): boolean => typeof v[key] === 'string' && (v[key] as string).length > 0 && (v[key] as string).length <= max;
-  // 前後の字幕（任意）。あれば最大 4 件・各 8192 文字までの文字列配列に限る。
+  // 前後の字幕（任意）。あれば最大 8 件・各 8192 文字までの文字列配列に限る。
   const neighbors = (key: string): boolean => v[key] === undefined || (
-    Array.isArray(v[key]) && (v[key] as unknown[]).length <= 4
+    Array.isArray(v[key]) && (v[key] as unknown[]).length <= 8
       && (v[key] as unknown[]).every((s) => typeof s === 'string' && s.length > 0 && s.length <= 8192)
   );
   const withNeighbors = (): boolean => neighbors('before') && neighbors('after');
@@ -33,7 +33,7 @@ export function isRequest(value: unknown): value is RequestMessage {
   switch (v.type) {
     case 'ping': return true;
     case 'login': return true;
-    case 'translateLine': return text('text');
+    case 'translateLine': return text('text') && withNeighbors();
     case 'explainSentence': return text('text') && withNeighbors();
     case 'explainSelection': return text('selection', 2048) && text('context') && withNeighbors();
     case 'askLine': return text('question', 500) && text('text') && optional('selection', 2048)
