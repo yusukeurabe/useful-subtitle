@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { hasPlaceholderGloss, parseExplanation, parseSentenceMeaning, stripVerbBaseLine } from '../src/shared/explanation';
+import { hasPlaceholderGloss, hasTranslationCommentary, parseExplanation, parseSentenceMeaning, stripVerbBaseLine } from '../src/shared/explanation';
 
 describe('parseExplanation', () => {
   it('保存済みの応答の英語の定義に混ざった作業メモを出さない', () => {
@@ -344,6 +344,41 @@ describe('parseSentenceMeaning', () => {
 describe('stripVerbBaseLine のアクセント付きの原形', () => {
   it('「原形: sauté」を読み取る', () => {
     expect(stripVerbBaseLine('原形: sauté\nV[T]: 炒める')).toEqual({ text: 'V[T]: 炒める', verbBase: 'sauté' });
+  });
+});
+
+describe('和訳の欄に混ざった説明', () => {
+  const src = 'the operatives who run those investigations';
+  const ja = 'それらの捜査を行う工作員たちは';
+
+  it.each([
+    [`前後の字幕とつなげると、「${ja}」という意味になります。`, ja],
+    [`「operatives」は工作員で、「${ja}」という意味です。`, ja],
+    [`前の字幕に続き、「彼は「${ja}」と言った」という意味になる。`, `彼は「${ja}」と言った`],
+    [`${ja}（次の字幕に続く）`, ja],
+    [`${ja}。前の字幕から続く文です。`, `${ja}。`],
+  ])('和訳だけを残す: %s', (line, expected) => {
+    const raw = `訳: ${line}\n説明: 解説。`;
+    expect(hasTranslationCommentary(raw, src)).toBe(true);
+    expect(parseSentenceMeaning(raw, src)).toEqual({ translation: expected, explanation: '解説。' });
+  });
+
+  it('和訳が残らなければ、和訳としては出さず解説に回す', () => {
+    expect(parseSentenceMeaning('訳: 前後の字幕と続く文です。\n説明: 解説。', src)).toEqual({
+      translation: '',
+      explanation: '前後の字幕と続く文です。\n解説。',
+    });
+  });
+
+  it.each([
+    [ja, src],
+    ['彼は「行こう」と言った。', "He said, 'Let's go.'"],
+    ['「自由」という意味です。', 'It means freedom.'],
+    ['字幕をつけて。', 'Turn on the subtitles.'],
+  ])('本物の和訳は変えない: %s', (line, source) => {
+    const raw = `訳: ${line}\n説明: 前後の字幕と続く。`;
+    expect(hasTranslationCommentary(raw, source)).toBe(false);
+    expect(parseSentenceMeaning(raw, source).translation).toBe(line);
   });
 });
 

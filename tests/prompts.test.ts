@@ -206,6 +206,12 @@ describe('buildSentenceMeaningPrompt', () => {
     expect(system).toMatch(/全文|1文/);
   });
 
+  it('「訳:」の行には和訳だけを書かせる（前後の字幕の有無によらず）', () => {
+    for (const n of [undefined, { before: ['a'], after: ['b'] }]) {
+      expect(buildSentenceMeaningPrompt('x', 'ja', n).system).toContain('「訳:」の行は和訳の文だけにする');
+    }
+  });
+
   it('requests a Japanese explanation for "ja" and English for "en"', () => {
     expect(buildSentenceMeaningPrompt('x', 'ja').system).toMatch(/日本語/);
     expect(buildSentenceMeaningPrompt('x', 'en').system).toMatch(/英語|English/i);

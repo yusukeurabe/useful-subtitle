@@ -1,6 +1,7 @@
 import {
   buildTranslationPrompt,
   buildExplanationPrompt,
+  COMMENTARY_RETRY_NOTE,
   buildSentenceMeaningPrompt,
   buildAskPrompt,
   plainAnswer,
@@ -10,7 +11,7 @@ import type { NativeParams, NativeContext } from './nativeClient';
 import { makeCacheKey } from './cache';
 import { AiError, type AnthropicParams } from './aiClient';
 import { dictionaryHeadword, isSingleWord, inflectionBaseCandidates, verbBaseCandidates, type DefinitionGroup, type WordInfo } from '../shared/dictionary';
-import { hasPlaceholderGloss, parseExplanation, stripVerbBaseLine, verbBaseLine } from '../shared/explanation';
+import { hasPlaceholderGloss, hasTranslationCommentary, parseExplanation, parseSentenceMeaning, stripVerbBaseLine, verbBaseLine } from '../shared/explanation';
 import { applyGrammarCodes, hasUnresolvedNumber, numberDefinitions, resolveDefinitionRefs } from '../shared/definitionRefs';
 import type {
   RequestMessage,
@@ -224,7 +225,9 @@ export async function handleRequest(
     // 以前の版は、角括弧の無い番号（「苦境・窮地 | 3」）を定義の原文に直さずに保存していた。
     // その応答だけは辞書を引いて番号を原文に直す（AI には聞き直さない）。
     const needsRepair = cached !== undefined && needsDictionary && hasUnresolvedNumber(cached);
-    if (cached !== undefined && !needsRepair) {
+    // 以前の版は、和訳の欄に説明が混ざった応答も保存していた。その応答だけは使わずに聞き直す。
+    const hasCommentary = (raw: string): boolean => req.type === 'explainSentence' && hasTranslationCommentary(raw, req.text);
+    if (cached !== undefined && !needsRepair && !hasCommentary(cached)) {
       return { ok: true, text: cached };
     }
 
@@ -239,7 +242,7 @@ export async function handleRequest(
       ...(dictionary?.definitions ?? []),
       ...(verbBase ? verbBaseDefinitions(verbBase) : []),
     ]);
-    if (cached !== undefined) {
+    if (cached !== undefined && needsRepair) {
       // 辞書から定義が取れなかったときは直さずに返す（番号は表示のときに除かれ、次に開いたときにまた直す）。
       if (candidates.length === 0) return { ok: true, text: cached };
       const repaired = resolveDefinitionRefs(cached, candidates);
@@ -276,9 +279,14 @@ export async function handleRequest(
       const retried = await call({ ...params, system: params.system + PLACEHOLDER_RETRY_NOTE });
       ensureCurrent();
       if (isWordExplanationFormatted(retried)) raw = retried;
+    } else if (req.type === 'explainSentence' && hasCommentary(raw)) {
+      // 和訳の欄に説明が混ざった応答も、その点を伝えて1回だけ聞き直す。
+      const retried = await call({ ...params, system: params.system + COMMENTARY_RETRY_NOTE });
+      ensureCurrent();
+      if (parseSentenceMeaning(retried, req.text).translation) raw = retried;
     }
-    // 聞き直しても残った「該当なし」の行は表示のときに除かれる。次に開いたときに聞き直せるよう保存しない。
-    const incomplete = needsDictionary && hasPlaceholderGloss(raw);
+    // 聞き直しても残った「該当なし」の行と、和訳に混ざった説明は表示のときに除かれる。次に開いたときに聞き直せるよう保存しない。
+    const incomplete = (needsDictionary && hasPlaceholderGloss(raw)) || hasCommentary(raw);
     // AI が選んだ定義の番号を Cambridge の原文に、名詞・動詞のコード（C/U・I/T）を Cambridge の
     // 文法コードに差し替えてから保存する（辞書に無ければそのまま）。
     // 「原形: go」の行は、原形とみなせるときだけ先頭に整えて残す（content が原形の音声とリンク先に使う）。

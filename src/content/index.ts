@@ -160,7 +160,7 @@ async function main(): Promise<void> {
         onExplain: async (sentence, neighbors) => {
           const res = await sendRequest({ type: 'explainSentence', text: sentence, ...neighbors });
           if (!res.ok) return loginableError(res);
-          const { translation, explanation } = parseSentenceMeaning(res.text);
+          const { translation, explanation } = parseSentenceMeaning(res.text, sentence);
           return { ok: true, translation, explanation };
         },
         onAsk: ({ sentence, neighbors, ...q }) => askLine({ ...q, text: sentence, ...neighbors }),
