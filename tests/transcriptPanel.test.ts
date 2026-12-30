@@ -21,7 +21,7 @@ beforeEach(() => {
 
 const HOST_ID = 'useful-subtitle-transcript';
 
-it('updates a rolling row in place and uses the latest sentence for hover explanations', async () => {
+it('updates a rolling row in place and uses the latest sentence for word explanations', async () => {
   vi.useFakeTimers();
   document.body.replaceChildren();
   const onSeek = vi.fn();
@@ -31,17 +31,14 @@ it('updates a rolling row in place and uses the latest sentence for hover explan
     panel.append({ id: 1, english: 'Good', videoTime: 10 });
     const shadow = document.getElementById(HOST_ID)!.shadowRoot!;
     const row = shadow.querySelector<HTMLDivElement>('.row')!;
-    wordsOf(row)[0].dispatchEvent(new MouseEvent('mouseenter'));
     panel.setTranslation(1, '途中の訳', 'Good');
     panel.append({ id: 1, english: 'Good morning', videoTime: 11 });
-    vi.advanceTimersByTime(1000);
-    expect(onExplain).not.toHaveBeenCalled(); // Removed word must not fire its pending hover.
     expect(shadow.querySelectorAll('.row')).toHaveLength(1);
     expect(shadow.querySelector('.row')).toBe(row);
     expect(row.querySelector('.ja')!.textContent).toBe('');
     panel.setTranslation(1, '古い応答', 'Good');
     expect(row.querySelector('.ja')!.textContent).toBe('');
-    wordsOf(row)[1].dispatchEvent(new MouseEvent('mouseenter'));
+    wordsOf(row)[1].click();
     await vi.advanceTimersByTimeAsync(1000);
     expect(onExplain).toHaveBeenCalledWith('Good morning', {});
     expect(shadow.querySelector('.hover-popup')!.textContent).toContain('おはよう');
@@ -52,7 +49,7 @@ it('updates a rolling row in place and uses the latest sentence for hover explan
   } finally { panel.destroy(); vi.useRealTimers(); }
 });
 
-it('単語ホバーで、リスト上の前後の字幕を解説に添える（文が字幕をまたぐとき用）', async () => {
+it('単語クリックで、リスト上の前後の字幕を解説に添える（文が字幕をまたぐとき用）', async () => {
   vi.useFakeTimers();
   document.body.replaceChildren();
   const onExplain = vi.fn().mockResolvedValue({ ok: true, translation: '訳', explanation: '説明' });
@@ -65,7 +62,7 @@ it('単語ホバーで、リスト上の前後の字幕を解説に添える（�
     panel.append({ id: 4, english: 'Much later.', videoTime: 100 }); // 離れた字幕は渡さない
     const shadow = document.getElementById(HOST_ID)!.shadowRoot!;
     const row = shadow.querySelectorAll<HTMLDivElement>('.row')[1]!;
-    wordsOf(row)[2].dispatchEvent(new MouseEvent('mouseenter'));
+    wordsOf(row)[2].click();
     await vi.advanceTimersByTimeAsync(1000);
     const neighbors = { before: ['So, about dinner?'], after: ['a rain check on that.'] };
     expect(onExplainWord).toHaveBeenCalledWith('take', "I'm gonna take", neighbors);
@@ -433,7 +430,7 @@ describe('createTranscriptPanel — クリックでシーク', () => {
     expect(seeks).toEqual([2]);
   });
 
-  it('ホバーでポップアップが出た後でもクリックでシークできる（回帰）', async () => {
+  it('ポップアップが出た後でも行のクリックでシークできる（回帰）', async () => {
     vi.useFakeTimers();
     const seeks: number[] = [];
     panel = createTranscriptPanel({
@@ -443,7 +440,7 @@ describe('createTranscriptPanel — クリックでシーク', () => {
     panel.append({ id: 1, english: 'Hello', videoTime: 7 });
     const row = rowsOf()[0];
 
-    wordsOf(row)[0].dispatchEvent(new Event('mouseenter'));
+    wordsOf(row)[0].click();
     await vi.advanceTimersByTimeAsync(1000);
     expect(popup()).not.toBeNull(); // ポップアップが出ている状態でも…
 
@@ -486,7 +483,7 @@ describe('createTranscriptPanel — クリックでシーク', () => {
   });
 });
 
-describe('createTranscriptPanel — 単語ホバーで2段ポップアップ（上=単語 / 下=文）', () => {
+describe('createTranscriptPanel — 単語クリックで2段ポップアップ（上=単語 / 下=文）', () => {
   let panel: TranscriptPanel | null = null;
 
   beforeEach(() => {
@@ -517,7 +514,7 @@ describe('createTranscriptPanel — 単語ホバーで2段ポップアップ（�
     expect(ws).toEqual(['Break', 'a', 'leg', 'friend']);
   });
 
-  it('ホバーポップアップの単語の横に 🔊 と発音記号が出て、🔊 で発音を再生する', async () => {
+  it('単語ポップアップの単語の横に 🔊 と発音記号が出て、🔊 で発音を再生する', async () => {
     const plays: Array<[string, string | null]> = [];
     const lookups: string[] = [];
     panel = createTranscriptPanel({
@@ -530,7 +527,7 @@ describe('createTranscriptPanel — 単語ホバーで2段ポップアップ（�
       onPlayAudio: (w, url) => plays.push([w, url]),
     });
     panel.append({ id: 1, english: 'Break a leg!', videoTime: 1 });
-    wordsOf(rowsOf()[0])[0].dispatchEvent(new Event('mouseenter'));
+    wordsOf(rowsOf()[0])[0].click();
     await vi.advanceTimersByTimeAsync(1000);
 
     expect(lookups).toEqual(['Break']);
@@ -555,18 +552,18 @@ describe('createTranscriptPanel — 単語ホバーで2段ポップアップ（�
     panel.append({ id: 1, english: "traipsin' around", videoTime: 1 });
     const word = wordsOf(rowsOf()[0])[0];
     expect(word.textContent).toBe("traipsin'");
-    word.dispatchEvent(new Event('mouseenter'));
+    word.click();
     await vi.advanceTimersByTimeAsync(1000);
     expect(popup()!.querySelector<HTMLAnchorElement>('a.hp-link')!.href).toMatch(/\/english\/traipsing$/);
   });
 
-  it('ホバーポップアップに単語の Cambridge 英英辞典へのリンクが新しいタブで開く形で出る', async () => {
+  it('単語ポップアップに単語の Cambridge 英英辞典へのリンクが新しいタブで開く形で出る', async () => {
     panel = createTranscriptPanel({
       onSeek: () => {},
       onExplainWord: async () => ({ ok: true, senses: [], explanation: '' }),
     });
     panel.append({ id: 1, english: 'Break a leg!', videoTime: 1 });
-    wordsOf(rowsOf()[0])[0].dispatchEvent(new Event('mouseenter'));
+    wordsOf(rowsOf()[0])[0].click();
     await vi.advanceTimersByTimeAsync(1000);
 
     const link = popup()!.querySelector<HTMLAnchorElement>('.hp-word-line a.hp-link');
@@ -583,7 +580,7 @@ describe('createTranscriptPanel — 単語ホバーで2段ポップアップ（�
       onLookupWordInfo: async () => ({ ipa: 'strɪp', audioUrl: 'https://x/strip.mp3', headword: 'strip' }),
     });
     panel.append({ id: 1, english: 'Follow the strips back.', videoTime: 1 });
-    wordsOf(rowsOf()[0])[2].dispatchEvent(new Event('mouseenter'));
+    wordsOf(rowsOf()[0])[2].click();
     await vi.advanceTimersByTimeAsync(1000);
 
     const link = popup()!.querySelector<HTMLAnchorElement>('.hp-word-line a.hp-link');
@@ -600,7 +597,7 @@ describe('createTranscriptPanel — 単語ホバーで2段ポップアップ（�
       onPlayAudio: (w, url) => plays.push([w, url]),
     });
     panel.append({ id: 1, english: 'We went home.', videoTime: 1 });
-    wordsOf(rowsOf()[0])[1].dispatchEvent(new Event('mouseenter'));
+    wordsOf(rowsOf()[0])[1].click();
     await vi.advanceTimersByTimeAsync(1000);
 
     expect(popup()!.querySelector('.hp-base')!.textContent).toBe('→go/ɡoʊ/');
@@ -618,7 +615,7 @@ describe('createTranscriptPanel — 単語ホバーで2段ポップアップ（�
       onPlayAudio: (w, url) => plays.push([w, url]),
     });
     panel.append({ id: 1, english: 'Break a leg!', videoTime: 1 });
-    wordsOf(rowsOf()[0])[0].dispatchEvent(new Event('mouseenter'));
+    wordsOf(rowsOf()[0])[0].click();
     await vi.advanceTimersByTimeAsync(1000);
 
     expect(popup()!.querySelector('.hp-ipa')).toBeNull();
@@ -649,7 +646,7 @@ describe('createTranscriptPanel — 単語ホバーで2段ポップアップ（�
     expect(onExplainWord).toHaveBeenCalledTimes(2);
   });
 
-  it('単語にホバーするとドウェル後に onExplainWord と onExplain が両方呼ばれる', async () => {
+  it('単語をクリックすると onExplainWord と onExplain が両方呼ばれる', async () => {
     const wordCalls: Array<[string, string]> = [];
     const sentCalls: string[] = [];
     panel = createTranscriptPanel({
@@ -666,8 +663,7 @@ describe('createTranscriptPanel — 単語ホバーで2段ポップアップ（�
     panel.append({ id: 1, english: 'Break a leg!', videoTime: 1 });
     const [breakSpan] = wordsOf(rowsOf()[0]);
 
-    breakSpan.dispatchEvent(new Event('mouseenter'));
-    expect(popup()).toBeNull(); // ドウェル前は出ない
+    breakSpan.click();
     await vi.advanceTimersByTimeAsync(1000);
 
     expect(wordCalls).toEqual([['Break', 'Break a leg!']]);
@@ -685,7 +681,7 @@ describe('createTranscriptPanel — 単語ホバーで2段ポップアップ（�
       onExplain: async () => ({ ok: true, translation: '頑張って！', explanation: '舞台前のイディオム。' }),
     });
     panel.append({ id: 1, english: 'Break a leg!', videoTime: 1 });
-    wordsOf(rowsOf()[0])[0].dispatchEvent(new Event('mouseenter'));
+    wordsOf(rowsOf()[0])[0].click();
     await vi.advanceTimersByTimeAsync(1000);
 
     const p = popup();
@@ -713,7 +709,7 @@ describe('createTranscriptPanel — 単語ホバーで2段ポップアップ（�
       onExplain: () => new Promise<TranscriptMeaning>((r) => { resolveSent = r; }),
     });
     panel.append({ id: 1, english: 'Hello', videoTime: 1 });
-    wordsOf(rowsOf()[0])[0].dispatchEvent(new Event('mouseenter'));
+    wordsOf(rowsOf()[0])[0].click();
     await vi.advanceTimersByTimeAsync(1000);
 
     const p = popup();
@@ -732,7 +728,7 @@ describe('createTranscriptPanel — 単語ホバーで2段ポップアップ（�
       onExplain: () => new Promise<TranscriptMeaning>(() => {}),
     });
     panel.append({ id: 1, english: 'Hello', videoTime: 1 });
-    wordsOf(rowsOf()[0])[0].dispatchEvent(new Event('mouseenter'));
+    wordsOf(rowsOf()[0])[0].click();
     await vi.advanceTimersByTimeAsync(1000);
 
     const sections = [...popup()!.querySelectorAll('.hp-section')];
@@ -746,25 +742,31 @@ describe('createTranscriptPanel — 単語ホバーで2段ポップアップ（�
     expect(sections[1].querySelectorAll('.hp-expl .hp-skel-line')).toHaveLength(4);
   });
 
-  it('ドウェル前に行を離れると onExplain も onExplainWord も呼ばれない', async () => {
-    let wordCalls = 0;
-    let sentCalls = 0;
+  it('単語に乗せただけでは、何秒置いてもポップアップは出ず、意味も取得しない', async () => {
+    const onExplainWord = vi.fn(async (): Promise<TranscriptWordMeaning> => ({ ok: true, senses: [], explanation: '' }));
+    const onExplain = vi.fn(async (): Promise<TranscriptMeaning> => ({ ok: true, translation: 'x', explanation: 'y' }));
+    panel = createTranscriptPanel({ onSeek: () => {}, onExplainWord, onExplain });
+    panel.append({ id: 1, english: 'Hello there', videoTime: 1 });
+    const word = wordsOf(rowsOf()[0])[0];
+
+    word.dispatchEvent(new Event('mouseenter'));
+    word.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
+    await vi.advanceTimersByTimeAsync(5000);
+
+    expect(onExplainWord).not.toHaveBeenCalled();
+    expect(onExplain).not.toHaveBeenCalled();
+    expect(popup()).toBeNull();
+  });
+
+  it('一時停止の設定がオフ（onWordClick 未指定）でも、単語クリックはシークせずポップアップを出す', () => {
+    const onSeek = vi.fn();
     panel = createTranscriptPanel({
-      onSeek: () => {},
-      onExplainWord: async () => { wordCalls++; return { ok: true, senses: [], explanation: '' }; },
-      onExplain: async () => { sentCalls++; return { ok: true, translation: 'x', explanation: 'y' }; },
+      onSeek, onExplainWord: async () => ({ ok: true, senses: [], explanation: '' }),
     });
     panel.append({ id: 1, english: 'Hello there', videoTime: 1 });
-    const row = rowsOf()[0];
-
-    wordsOf(row)[0].dispatchEvent(new Event('mouseenter'));
-    await vi.advanceTimersByTimeAsync(200);
-    row.dispatchEvent(new Event('mouseleave'));
-    await vi.advanceTimersByTimeAsync(1000);
-
-    expect(wordCalls).toBe(0);
-    expect(sentCalls).toBe(0);
-    expect(popup()).toBeNull();
+    wordsOf(rowsOf()[0])[0].click();
+    expect(popup()).not.toBeNull();
+    expect(onSeek).not.toHaveBeenCalled();
   });
 
   it('エラー応答は赤字(.err)で表示する（単語側）', async () => {
@@ -774,7 +776,7 @@ describe('createTranscriptPanel — 単語ホバーで2段ポップアップ（�
       onExplain: async () => ({ ok: true, translation: 'x', explanation: '' }),
     });
     panel.append({ id: 1, english: 'X', videoTime: 1 });
-    wordsOf(rowsOf()[0])[0].dispatchEvent(new Event('mouseenter'));
+    wordsOf(rowsOf()[0])[0].click();
     await vi.advanceTimersByTimeAsync(1000);
 
     const p = popup();
@@ -782,7 +784,7 @@ describe('createTranscriptPanel — 単語ホバーで2段ポップアップ（�
     expect(p!.querySelector('.err')).not.toBeNull();
   });
 
-  it('別の単語へ移ると古い応答は無視され、最後にホバーした単語の意味だけが残る', async () => {
+  it('別の単語へ移ると古い応答は無視され、最後にクリックした単語の意味だけが残る', async () => {
     let resolveFirstWord: (v: TranscriptWordMeaning) => void = () => {};
     panel = createTranscriptPanel({
       onSeek: () => {},
@@ -795,9 +797,9 @@ describe('createTranscriptPanel — 単語ホバーで2段ポップアップ（�
     panel.append({ id: 1, english: 'first second', videoTime: 1 });
     const [firstSpan, secondSpan] = wordsOf(rowsOf()[0]);
 
-    firstSpan.dispatchEvent(new Event('mouseenter'));
+    firstSpan.click();
     await vi.advanceTimersByTimeAsync(1000); // first 要求中（未解決）
-    secondSpan.dispatchEvent(new Event('mouseenter')); // 表示中の切替
+    secondSpan.click(); // 表示中の切替
     await vi.advanceTimersByTimeAsync(1000); // second 解決→描画
 
     resolveFirstWord({ ok: true, senses: [{ pos: 'V[I]', gloss: 'FIRST-訳' }], explanation: 'FIRST-解説' });
@@ -808,7 +810,7 @@ describe('createTranscriptPanel — 単語ホバーで2段ポップアップ（�
     expect(p!.textContent).not.toContain('FIRST-訳');
   });
 
-  it('ポップアップ表示中に別の単語へ留まると、初回と同じ1秒で切り替わる', async () => {
+  it('ポップアップ表示中に別の単語へ乗せても切り替わらず、クリックで切り替わる', async () => {
     const seen: string[] = [];
     panel = createTranscriptPanel({
       onSeek: () => {},
@@ -821,21 +823,19 @@ describe('createTranscriptPanel — 単語ホバーで2段ポップアップ（�
     panel.append({ id: 1, english: 'one two three', videoTime: 1 });
     const [one, two, three] = wordsOf(rowsOf()[0]);
 
-    one.dispatchEvent(new Event('mouseenter'));
-    await vi.advanceTimersByTimeAsync(999);
-    expect(popup()).toBeNull();
-    await vi.advanceTimersByTimeAsync(1); // ドウェル後に open
+    one.click();
+    await vi.advanceTimersByTimeAsync(0);
     expect(popup()).not.toBeNull();
     expect(seen).toEqual(['one']);
 
     two.dispatchEvent(new Event('mouseenter'));
-    await vi.advanceTimersByTimeAsync(999);
+    await vi.advanceTimersByTimeAsync(5000);
     expect(seen).toEqual(['one']);
-    await vi.advanceTimersByTimeAsync(1);
-    three.dispatchEvent(new Event('mouseenter'));
-    await vi.advanceTimersByTimeAsync(1000);
+    expect(popup()!.textContent).toContain('expl:one');
 
-    expect(seen).toEqual(['one', 'two', 'three']);
+    three.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(seen).toEqual(['one', 'three']);
     expect(popup()!.textContent).toContain('three');
   });
 
@@ -855,7 +855,7 @@ describe('createTranscriptPanel — 単語ホバーで2段ポップアップ（�
     const [one, two] = wordsOf(rowA);
     const [three] = wordsOf(rowB);
 
-    one.dispatchEvent(new Event('mouseenter'));
+    one.click();
     await vi.advanceTimersByTimeAsync(1000);
     expect(seen).toEqual(['one']);
 
@@ -877,37 +877,13 @@ describe('createTranscriptPanel — 単語ホバーで2段ポップアップ（�
     expect(popup()!.textContent).toContain('expl:one');
   });
 
-  it('別の単語に乗った直後にポップアップへ入ると、その単語への切替は取り消される', async () => {
-    const seen: string[] = [];
-    panel = createTranscriptPanel({
-      onSeek: () => {},
-      onExplainWord: async (w) => {
-        seen.push(w);
-        return { ok: true, senses: [], explanation: `expl:${w}` };
-      },
-      onExplain: async () => ({ ok: true, translation: 't', explanation: '' }),
-    });
-    panel.append({ id: 1, english: 'one two', videoTime: 1 });
-    const [one, two] = wordsOf(rowsOf()[0]);
-
-    one.dispatchEvent(new Event('mouseenter'));
-    await vi.advanceTimersByTimeAsync(1000);
-    two.dispatchEvent(new Event('mouseenter'));
-    await vi.advanceTimersByTimeAsync(100);
-    popup()!.dispatchEvent(new Event('mouseenter'));
-    await vi.advanceTimersByTimeAsync(1000);
-
-    expect(seen).toEqual(['one']);
-    expect(popup()!.textContent).toContain('expl:one');
-  });
-
   it('onExplainWord のみ指定なら下段（文セクション）は出ない', async () => {
     panel = createTranscriptPanel({
       onSeek: () => {},
       onExplainWord: async () => ({ ok: true, senses: [{ pos: 'N[C]', gloss: 'x' }], explanation: '' }),
     });
     panel.append({ id: 1, english: 'Solo', videoTime: 1 });
-    wordsOf(rowsOf()[0])[0].dispatchEvent(new Event('mouseenter'));
+    wordsOf(rowsOf()[0])[0].click();
     await vi.advanceTimersByTimeAsync(1000);
 
     expect(popup()!.querySelectorAll('.hp-section')).toHaveLength(1);
@@ -919,7 +895,7 @@ describe('createTranscriptPanel — 単語ホバーで2段ポップアップ（�
       onExplain: async () => ({ ok: true, translation: '和訳のみ', explanation: '' }),
     });
     panel.append({ id: 1, english: 'Solo', videoTime: 1 });
-    wordsOf(rowsOf()[0])[0].dispatchEvent(new Event('mouseenter'));
+    wordsOf(rowsOf()[0])[0].click();
     await vi.advanceTimersByTimeAsync(1000);
 
     const p = popup();
@@ -928,10 +904,10 @@ describe('createTranscriptPanel — 単語ホバーで2段ポップアップ（�
     expect(p!.querySelector('.hp-word-head')).toBeNull();
   });
 
-  it('どちらのコールバックも未指定ならホバーしてもポップアップは出ない', async () => {
+  it('どちらのコールバックも未指定ならクリックしてもポップアップは出ない', async () => {
     panel = createTranscriptPanel({ onSeek: () => {} });
     panel.append({ id: 1, english: 'Nothing', videoTime: 1 });
-    wordsOf(rowsOf()[0])[0].dispatchEvent(new Event('mouseenter'));
+    wordsOf(rowsOf()[0])[0].click();
     await vi.advanceTimersByTimeAsync(1000);
     expect(popup()).toBeNull();
     expect(wordsOf(rowsOf()[0])[0].classList.contains('popup-target')).toBe(false);
@@ -950,13 +926,15 @@ describe('createTranscriptPanel — 単語ホバーで2段ポップアップ（�
       });
     }
 
-    it('ポップアップが開くとその単語だけがハイライトされる（ドウェル前は付かない）', async () => {
+    it('ポップアップが開くとその単語だけがハイライトされる（乗せただけでは付かない）', async () => {
       panel = makePanel();
       panel.append({ id: 1, english: 'one two', videoTime: 1 });
       const [one] = wordsOf(rowsOf()[0]);
 
       one.dispatchEvent(new Event('mouseenter'));
+      await vi.advanceTimersByTimeAsync(1000);
       expect(highlighted()).toEqual([]);
+      one.click();
       await vi.advanceTimersByTimeAsync(1000);
 
       expect(highlighted()).toEqual([one]);
@@ -969,24 +947,24 @@ describe('createTranscriptPanel — 単語ホバーで2段ポップアップ（�
       const [one, two] = wordsOf(rowsOf()[0]);
       const [three] = wordsOf(rowsOf()[1]);
 
-      one.dispatchEvent(new Event('mouseenter'));
+      one.click();
       await vi.advanceTimersByTimeAsync(1000);
-      two.dispatchEvent(new Event('mouseenter'));
+      two.click();
       await vi.advanceTimersByTimeAsync(1000);
       expect(highlighted()).toEqual([two]);
 
-      three.dispatchEvent(new Event('mouseenter'));
+      three.click();
       await vi.advanceTimersByTimeAsync(1000);
       expect(highlighted()).toEqual([three]);
     });
 
-    it('同じ綴りの単語が並んでいても、ホバーした位置の単語だけをハイライトする', async () => {
+    it('同じ綴りの単語が並んでいても、クリックした位置の単語だけをハイライトする', async () => {
       panel = makePanel();
       panel.append({ id: 1, english: 'the cat and the dog', videoTime: 1 });
       const words = wordsOf(rowsOf()[0]);
       const secondThe = words[3];
 
-      secondThe.dispatchEvent(new Event('mouseenter'));
+      secondThe.click();
       await vi.advanceTimersByTimeAsync(1000);
 
       expect(highlighted()).toEqual([secondThe]);
@@ -998,7 +976,7 @@ describe('createTranscriptPanel — 単語ホバーで2段ポップアップ（�
       const row = rowsOf()[0];
       const [one] = wordsOf(row);
 
-      one.dispatchEvent(new Event('mouseenter'));
+      one.click();
       await vi.advanceTimersByTimeAsync(1000);
       one.dispatchEvent(new Event('mouseleave'));
       row.dispatchEvent(new Event('mouseleave'));
@@ -1014,14 +992,14 @@ describe('createTranscriptPanel — 単語ホバーで2段ポップアップ（�
       const row = rowsOf()[0];
       const [one, two] = wordsOf(row);
 
-      one.dispatchEvent(new Event('mouseenter'));
+      one.click();
       await vi.advanceTimersByTimeAsync(1000);
       row.dispatchEvent(new Event('mouseleave'));
       await vi.advanceTimersByTimeAsync(300);
       expect(popup()).toBeNull();
       expect(highlighted()).toEqual([]);
 
-      two.dispatchEvent(new Event('mouseenter'));
+      two.click();
       await vi.advanceTimersByTimeAsync(1000);
       expect(highlighted()).toEqual([two]);
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
@@ -1100,7 +1078,7 @@ describe('createTranscriptPanel — clear() で履歴を全消去', () => {
       onExplain: async () => ({ ok: true, translation: 'x', explanation: 'y' }),
     });
     panel.append({ id: 1, english: 'Hello', videoTime: 1 });
-    wordsOf(rowsOf()[0])[0].dispatchEvent(new Event('mouseenter'));
+    wordsOf(rowsOf()[0])[0].click();
     await vi.advanceTimersByTimeAsync(1000);
     expect(popup()).not.toBeNull();
 
@@ -1510,7 +1488,7 @@ describe('createTranscriptPanel — 行の単語以外ホバーで和訳＋解�
     panel.append({ id: 1, english: 'Break a leg!', videoTime: 1 });
     const row = rowsOf()[0];
 
-    wordsOf(row)[0].dispatchEvent(new Event('mouseenter'));
+    wordsOf(row)[0].click();
     await vi.advanceTimersByTimeAsync(1000);
     expect(onExplain).toHaveBeenCalledTimes(1);
     expect(shadow().querySelector('.hover-popup')).not.toBeNull();
@@ -1714,7 +1692,7 @@ describe('createTranscriptPanel — 履歴パネルのホバーで一時停止�
   /** 単語ポップアップを開いた状態にする。 */
   async function openWordPopup(): Promise<void> {
     const row = shadow().querySelector<HTMLDivElement>('.row')!;
-    wordsOf(row)[0].dispatchEvent(new Event('mouseenter'));
+    wordsOf(row)[0].click();
     await vi.advanceTimersByTimeAsync(1000);
     expect(popup()).not.toBeNull();
   }
@@ -1731,6 +1709,25 @@ describe('createTranscriptPanel — 履歴パネルのホバーで一時停止�
     panelEl().dispatchEvent(new Event('mouseleave'));
     expect(onHoverEnd).toHaveBeenCalledTimes(1);
     expect(onHoverEnd).toHaveBeenCalledWith({ resume: true });
+  });
+
+  it('単語の上に乗せている間も、ポップアップは出さずに一時停止の通知を保つ', async () => {
+    const onHoverStart = vi.fn();
+    const onHoverEnd = vi.fn();
+    panel = createTranscriptPanel({
+      onSeek: () => {},
+      onExplainWord: async () => ({ ok: true, senses: [], explanation: '' }),
+      onHoverStart,
+      onHoverEnd,
+    });
+    panel.append({ id: 1, english: 'Hello there', videoTime: 1 });
+    const word = wordsOf(shadow().querySelector<HTMLDivElement>('.row')!)[0];
+    panelEl().dispatchEvent(new Event('mouseenter'));
+    word.dispatchEvent(new Event('mouseenter'));
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(popup()).toBeNull();
+    expect(onHoverStart).toHaveBeenCalledTimes(1);
+    expect(onHoverEnd).not.toHaveBeenCalled();
   });
 
   it('単語ポップアップが開いている間はパネルを出てもホバー継続（ポップアップが閉じたら終了）', async () => {
@@ -2092,7 +2089,7 @@ describe('createTranscriptPanel — ログインし直しのエラーに「ブ�
     const onSeek = vi.fn();
     panel = createTranscriptPanel({ onSeek, onExplainWord, onExplain, onLogin });
     panel.append({ id: 1, english: 'Break a leg', videoTime: 1 });
-    wordsOf(rowsOf()[0])[0].dispatchEvent(new Event('mouseenter'));
+    wordsOf(rowsOf()[0])[0].click();
     await vi.advanceTimersByTimeAsync(1000);
 
     const buttons = popup()!.querySelectorAll<HTMLButtonElement>('.login-btn');
@@ -2143,7 +2140,7 @@ describe('createTranscriptPanel — ログインし直しのエラーに「ブ�
       onExplain: async () => AUTH,
     });
     panel.append({ id: 1, english: 'X', videoTime: 1 });
-    wordsOf(rowsOf()[0])[0].dispatchEvent(new Event('mouseenter'));
+    wordsOf(rowsOf()[0])[0].click();
     await vi.advanceTimersByTimeAsync(1000);
     expect(popup()!.querySelector('.login-btn')).toBeNull();
   });
@@ -2208,7 +2205,7 @@ describe('字幕リストの単語ポップアップを動画上の字幕に重�
       const host = document.getElementById(HOST_ID)!;
       const base = Number(host.style.zIndex);
       panel.append({ id: 1, english: 'Hello', videoTime: 1 });
-      wordsOf(host.shadowRoot!.querySelector<HTMLDivElement>('.row')!)[0].dispatchEvent(new Event('mouseenter'));
+      wordsOf(host.shadowRoot!.querySelector<HTMLDivElement>('.row')!)[0].click();
       await vi.advanceTimersByTimeAsync(1000);
       expect(Number(host.style.zIndex)).toBe(base + 1);
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
@@ -2232,7 +2229,7 @@ describe('単語ポップアップの文章を範囲選択できる', () => {
     try {
       panel.append({ id: 1, english: 'ballsy', videoTime: 1 });
       const shadow = document.getElementById(HOST_ID)!.shadowRoot!;
-      wordsOf(shadow.querySelector<HTMLDivElement>('.row')!)[0].dispatchEvent(new MouseEvent('mouseenter'));
+      wordsOf(shadow.querySelector<HTMLDivElement>('.row')!)[0].click();
       vi.advanceTimersByTime(1000);
       const popup = shadow.querySelector('.hover-popup')!;
       for (const type of types) popup.firstElementChild!.dispatchEvent(new Event(type, { bubbles: true, composed: true }));

@@ -60,14 +60,14 @@ export type TranscriptWordMeaning =
 export interface TranscriptPanelCallbacks {
   /** 行クリックでその場面へシークする。 */
   onSeek: (videoTime: number) => void;
-  /** 単語クリック時の処理。指定時は行のシークより優先する（未指定なら行クリックと同じくシーク）。 */
+  /** 単語をクリックしたときに、ポップアップを出すのに加えて行う処理（動画の一時停止など）。 */
   onWordClick?: () => void;
   /**
-   * 単語にホバーしたとき、その単語の意味（品詞別訳＋解説）を取得する。ポップアップ上段に出す。
+   * 単語をクリックしたとき、その単語の意味（品詞別訳＋解説）を取得する。ポップアップ上段に出す。
    * neighbors はリスト上の前後の字幕（文やフレーズが字幕をまたいで切れているときの手がかり）。
    */
   onExplainWord?: (word: string, sentence: string, neighbors: CaptionNeighbors) => Promise<TranscriptWordMeaning>;
-  /** 単語にホバーしたとき、その単語を含む字幕一文の意味（和訳＋解説）を取得する。ポップアップ下段に出す。 */
+  /** 単語をクリックしたとき、その単語を含む字幕一文の意味（和訳＋解説）を取得する。ポップアップ下段に出す。 */
   onExplain?: (sentence: string, neighbors: CaptionNeighbors) => Promise<TranscriptMeaning>;
   /**
    * エラーの「ブラウザでログイン」ボタンで Claude サブスク接続の再ログインを依頼する。
@@ -83,7 +83,7 @@ export interface TranscriptPanelCallbacks {
   }) => Promise<AskResult>;
   /** 質問を書き始めたとき（書いている間に行が流れないよう動画を止める）。 */
   onAskStart?: () => void;
-  /** 単語にホバーしたとき、その単語の発音情報（IPA＋音源URL）を取得する。単語の横に IPA を出す。 */
+  /** 単語をクリックしたとき、その単語の発音情報（IPA＋音源URL）を取得する。単語の横に IPA を出す。 */
   onLookupWordInfo?: (word: string) => Promise<TranscriptWordInfo>;
   /** 解説で分かった原形（went → go）の発音を取得する。 */
   onLookupBaseWord?: (word: string) => Promise<BaseWord>;
@@ -758,18 +758,16 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
     updateJumpButton();
   });
 
-  // --- ホバーで単語＋文の意味を 2 段で表示するポップアップ ---
+  // --- 単語のクリックで単語＋文の意味を 2 段で表示するポップアップ ---
+  // 単語に乗せただけでは何もしない。
   // 上段＝単語の意味（onExplainWord）、下段＝その単語を含む字幕一文の意味（onExplain）。
-  // 何ms乗せ続けたら出すか（クリックしたときは待たない）。初回の単語・別の単語への切り替え・行の単語以外の場所で共通。
-  // 通りがかりの表示や、ポップアップへカーソルを運ぶ途中の切り替わりを防ぐ。
+  // 行の単語以外の場所に何ms乗せ続けたら、その行の和訳＋解説を出すか（通りがかりの表示を防ぐ）。
   const DWELL_MS = 1000;
   const CLOSE_GRACE_MS = 200; // 離れてから閉じるまでの猶予
   let hoverPopup: HTMLDivElement | null = null;
   let hoverRow: HTMLElement | null = null;
   // ポップアップが説明している単語の span（.popup-target でハイライトする）。
   let targetWord: HTMLElement | null = null;
-  let dwellRow: HTMLDivElement | null = null;
-  let dwellTimer: ReturnType<typeof setTimeout> | undefined;
   let closeTimer: ReturnType<typeof setTimeout> | undefined;
   // 応答の競合ガード。開く/閉じる/別単語へ移るたびに増やし、古い応答を破棄する。
   let hoverSeq = 0;
@@ -785,13 +783,6 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
   /** 質問を書いている・やり取りが出ている間は、カーソルが外れても閉じず、別の単語にも切り替えない。 */
   const isPinned = (): boolean => hoverAsk?.inUse() === true;
 
-  const clearDwell = (): void => {
-    dwellRow = null;
-    if (dwellTimer) {
-      clearTimeout(dwellTimer);
-      dwellTimer = undefined;
-    }
-  };
   const clearClose = (): void => {
     if (closeTimer) {
       clearTimeout(closeTimer);
@@ -807,7 +798,6 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
   const hideHoverPopup = (resume = true): void => {
     hoverRow = null;
     setTargetWord(null);
-    clearDwell();
     clearClose();
     hoverSeq++; // 進行中の応答を無効化
     if (hoverPopup) {
@@ -1172,11 +1162,7 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
       for (const type of ['mousedown', 'pointerdown', 'click', 'dblclick', 'selectstart'] as const) {
         hoverPopup.addEventListener(type, (e) => e.stopPropagation());
       }
-      // ポップアップに入れたら、閉じる予約も途中で通過した単語への切替予約も取り消す。
-      hoverPopup.addEventListener('mouseenter', () => {
-        clearClose();
-        clearDwell();
-      });
+      hoverPopup.addEventListener('mouseenter', clearClose);
       hoverPopup.addEventListener('mouseleave', scheduleClose);
       hoverContent = document.createElement('div');
       hoverPopup.appendChild(hoverContent);
@@ -1425,7 +1411,7 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
     const existing = entriesById.get(entry.id);
     if (existing) {
       if (existing.entry.english === entry.english) return;
-      if (hoverRow === existing.row || dwellRow === existing.row) hideHoverPopup();
+      if (hoverRow === existing.row) hideHoverPopup();
       // 英文が変わったので、差し込み済みの和訳＋解説と待機中の行ドウェルは古くなる。
       resetRowMeaning(existing.rm);
       if (rowDwellRow === existing.row) clearRowDwell();
@@ -1440,11 +1426,9 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
     const row = document.createElement('div');
     row.className = 'row';
     row.addEventListener('click', () => cb.onSeek(entry.videoTime));
-    // 行から完全に出たらドウェルをキャンセルしてポップアップを閉じる。隣の行の単語に
-    // 移ったときは、その単語の mouseenter が先に clearClose して即時で差し替わる。
+    // 行から完全に出たら、行のドウェルを取り消してポップアップを閉じる（隣の行の単語へ移ったときは残す）。
     // 行を出たらエラー後の再要求を許可する（戻ってきてマウスを動かせば取り直す）。
     row.addEventListener('mouseleave', () => {
-      clearDwell();
       clearRowDwell();
       scheduleClose();
       const item = entriesById.get(entry.id);
@@ -1501,9 +1485,7 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
 
   function renderWords(entry: TranscriptEntry, row: HTMLDivElement, en: HTMLDivElement): void {
     en.replaceChildren();
-    // 単語ごとに span を起こし、その単語のホバーで意味取得を発火する（Language Reactor 風）。
-    // DWELL_MS だけ留まったら発火する（ポップアップ表示中の別単語への切替も同じ）。
-    // 単語から出たら予約を取り消すので、カーソルが通過しただけの単語では切り替わらない。
+    // 単語ごとに span を起こし、クリックした単語の意味をポップアップで出す。乗せただけでは出さない。
     for (const tok of tokenizeLine(entry.english)) {
       if (!tok.isWord) {
         en.appendChild(document.createTextNode(tok.text));
@@ -1512,27 +1494,16 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
       const wspan = document.createElement('span');
       wspan.className = 'word';
       wspan.textContent = tok.text;
-      const startDwell = (): void => {
-        // 表示中のポップアップは、切替先が決まるまで（または離れるまで）開いたままにする。
-        clearClose();
-        clearDwell();
-        dwellRow = row;
-        dwellTimer = setTimeout(() => {
-          if (!isPinned()) openHoverPopup(row, wspan, tok.text, entry);
-        }, DWELL_MS);
-      };
-      wspan.addEventListener('mouseenter', startDwell);
-      wspan.addEventListener('mouseleave', clearDwell);
+      // 表示中のポップアップへカーソルを運ぶ途中で隣の行の単語を通っても、閉じないようにする。
+      wspan.addEventListener('mouseenter', clearClose);
       wspan.addEventListener('click', (e) => {
-        if (!cb.onWordClick) return;
+        if (!cb.onWordClick && !cb.onExplainWord && !cb.onExplain) return;
         // 行へ伝えると seekVideo が再生を再開してしまう。
         e.stopPropagation();
-        // クリックは通りがかりではないので、DWELL_MS を待たずにすぐ出す（別の単語を表示中なら切り替える）。
-        // すでにこの単語を表示しているときは、取り直さずそのまま残す。
         clearClose();
-        clearDwell();
+        // すでにこの単語を表示しているときは、取り直さずそのまま残す。
         if (!isPinned() && !(hoverPopup && targetWord === wspan)) openHoverPopup(row, wspan, tok.text, entry);
-        cb.onWordClick();
+        cb.onWordClick?.();
       });
       en.appendChild(wspan);
     }
