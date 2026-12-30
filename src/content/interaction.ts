@@ -79,7 +79,7 @@ async function loadSentenceMeaning(
   const res = await sendRequest({ type: 'explainSentence', text: sentence, ...neighbors });
   if (!overlay.isPopupCurrent(popupToken)) return;
   if (res.ok) {
-    const { translation, explanation } = parseSentenceMeaning(res.text);
+    const { translation, explanation } = parseSentenceMeaning(res.text, sentence);
     overlay.setPopupSentence({ ok: true, translation, explanation });
   } else {
     login.showError(res, (error, action) => overlay.setPopupSentence({ ok: false, error, action }));

@@ -529,6 +529,37 @@ describe('handleRequest', () => {
     expect(stored![1]).toBe('AI_SENTENCE');
   });
 
+  describe('和訳の欄に説明が混ざった応答（「前後の字幕とつなげると、「…」という意味になります。」と出た）', () => {
+    const req = { type: 'explainSentence', text: 'the operatives who run those investigations' } as const;
+    const bad = '訳: 前後の字幕とつなげると、「それらの捜査を行う工作員たちは」という意味になります。\n説明: 解説。';
+    const good = '訳: それらの捜査を行う工作員たちは\n説明: 解説。';
+
+    it('その点を伝えて聞き直し、直った応答を保存して返す', async () => {
+      const callAi = vi.fn<(p: AnthropicParams) => Promise<string>>().mockResolvedValueOnce(bad).mockResolvedValueOnce(good);
+      const setCached = vi.fn(async () => {});
+      expect(await handleRequest(req, deps({ callAi, setCached }))).toEqual({ ok: true, text: good });
+      expect(callAi).toHaveBeenCalledTimes(2);
+      expect(callAi.mock.calls[1][0].system).toContain('前回の応答');
+      expect(setCached).toHaveBeenCalledWith(expect.any(String), good);
+    });
+
+    it('保存済みの応答に混ざっていれば、使わずに聞き直して保存し直す', async () => {
+      const callAi = vi.fn(async () => good);
+      const setCached = vi.fn(async () => {});
+      expect(await handleRequest(req, deps({ callAi, setCached, getCached: async () => bad }))).toEqual({ ok: true, text: good });
+      expect(callAi).toHaveBeenCalledTimes(1);
+      expect(setCached).toHaveBeenCalledWith(expect.any(String), good);
+    });
+
+    it('聞き直しても直らなければ保存しない', async () => {
+      const callAi = vi.fn(async () => bad);
+      const setCached = vi.fn(async () => {});
+      expect(await handleRequest(req, deps({ callAi, setCached }))).toEqual({ ok: true, text: bad });
+      expect(callAi).toHaveBeenCalledTimes(2);
+      expect(setCached).not.toHaveBeenCalled();
+    });
+  });
+
   it('explainSentence returns the cached value without calling the AI', async () => {
     let aiCalled = false;
     const res = await handleRequest(

@@ -352,19 +352,72 @@ export interface SentenceMeaning {
   explanation: string;
 }
 
+/** 文の応答の「訳:」の行。 */
+const SENTENCE_TRANSLATION_LINE = /^訳(?:語)?[ \t]*[:：][ \t]*(.+?)[ \t]*$/m;
+
+/** 和訳の末尾が「…」という意味になります。 のような説明の形か。 */
+const MEANING_ENDING = /[」』]\s*(?:という|といった|との|の)(?:意味|ニュアンス|意)(?:に(?:なる|なります)|です|だ|である|となる|となります)?[。．.]?\s*$/;
+
+/** 英文そのものが字幕の話をしているか（「字幕」が本物の訳語になる）。 */
+const ABOUT_CAPTIONS = /subtitle|caption/i;
+/** 英文そのものが言葉の意味の話をしているか（「…という意味です」が本物の訳になる）。 */
+const ABOUT_MEANING = /\bmean|\bsense\b|\bstands? for\b|\bsignif|\btranslat|\bdefin/i;
+
+/** 和訳の欄に、字幕のつながりや意味の説明が混ざっているか。source は元の英文。 */
+function isCommentary(translation: string, source: string): boolean {
+  return (
+    (translation.includes('字幕') && !ABOUT_CAPTIONS.test(source)) ||
+    (MEANING_ENDING.test(translation) && !ABOUT_MEANING.test(source))
+  );
+}
+
+/** 文の応答の「訳:」の行に、和訳以外の文章が混ざっているか（AI に聞き直すかの判定用）。 */
+export function hasTranslationCommentary(raw: string, source: string): boolean {
+  const m = raw.match(SENTENCE_TRANSLATION_LINE);
+  return m !== null && isCommentary(m[1], source);
+}
+
+/** 末尾の「…」という意味 のかぎ括弧の中身（入れ子は外側）を取り出す。無ければ ''。 */
+function quotedMeaning(text: string): string {
+  const ending = text.match(MEANING_ENDING);
+  if (!ending || ending.index === undefined) return '';
+  let depth = 0;
+  for (let i = ending.index; i >= 0; i--) {
+    if (/[」』]/.test(text[i])) depth++;
+    else if (/[「『]/.test(text[i]) && --depth === 0) return text.slice(i + 1, ending.index).trim();
+  }
+  return '';
+}
+
+/** 聞き直しても混ざっていた説明を取り除き、和訳だけにする。和訳が残らなければ ''。 */
+function stripCommentary(translation: string, source: string): string {
+  if (!isCommentary(translation, source)) return translation;
+  const text = translation.replace(/[（(][^（）()]*字幕[^（）()]*[）)]/g, '').trim();
+  if (!isCommentary(text, source)) return text;
+  const quoted = quotedMeaning(text);
+  if (quoted) return quoted;
+  return (text.match(/[^。]+。?/g) ?? [])
+    .filter((sentence) => !isCommentary(sentence, source))
+    .join('')
+    .trim();
+}
+
 /**
  * 文用の構造化レスポンス（「訳: …」「説明: …」）を分解する。
  * 単語用 parseExplanation と違い、訳は正規化・件数丸めをせず全文を保持する。
+ * 訳に混ざった説明（「前後の字幕とつなげると、「…」という意味になります。」）は除く。source は元の英文。
+ * 和訳が残らないときは、その文章を和訳としては出さず解説の先頭に回す。
  * ラベルが無い場合は translation='' とし全文を explanation に（安全に劣化）。
  */
-export function parseSentenceMeaning(raw: string): SentenceMeaning {
+export function parseSentenceMeaning(raw: string, source = ''): SentenceMeaning {
   const text = (raw ?? '').trim();
   if (!text) return { translation: '', explanation: '' };
 
-  const transMatch = text.match(/^訳(?:語)?[ \t]*[:：][ \t]*(.+?)[ \t]*$/m);
+  const transMatch = text.match(SENTENCE_TRANSLATION_LINE);
   const explMatch = text.match(/^説明[ \t]*[:：]\s*([\s\S]+)$/m);
 
-  const translation = transMatch ? transMatch[1].trim() : '';
+  const written = transMatch ? transMatch[1].trim() : '';
+  const translation = stripCommentary(written, source);
 
   let explanation: string;
   if (explMatch) {
@@ -374,6 +427,7 @@ export function parseSentenceMeaning(raw: string): SentenceMeaning {
   } else {
     explanation = text;
   }
+  if (written && !translation) explanation = [written, explanation].filter(Boolean).join('\n');
 
   return { translation, explanation };
 }

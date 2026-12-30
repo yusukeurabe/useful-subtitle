@@ -27,7 +27,7 @@ export interface Settings {
 }
 
 /** content script → service worker のリクエスト。 */
-export interface TranslateLineRequest {
+export interface TranslateLineRequest extends CaptionNeighbors {
   type: 'translateLine';
   text: string;
 }
