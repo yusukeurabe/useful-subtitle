@@ -50,6 +50,8 @@ export interface ExplainSelectionRequest extends CaptionNeighbors {
 export interface ExplainSentenceRequest extends CaptionNeighbors {
   type: 'explainSentence';
   text: string;
+  /** 途中でやめられるようにするための番号（任意）。cancelRequest で同じ番号を送ると取り消す。 */
+  requestId?: string;
 }
 /** 質問欄での1往復（質問と答え）。続けて質問したときに文脈として渡す。 */
 export interface AskTurn {
@@ -68,6 +70,11 @@ export interface AskLineRequest extends CaptionNeighbors {
   explanation?: string;
   /** これまでの質問と答え（古い順）。 */
   history?: AskTurn[];
+}
+/** requestId を付けて送った要求を途中でやめる（字幕リストの行からカーソルが離れたとき）。応答は使わない。 */
+export interface CancelRequestMessage {
+  type: 'cancelRequest';
+  requestId: string;
 }
 /** 設定画面の「接続テスト」で使う疎通確認。 */
 export interface PingRequest {

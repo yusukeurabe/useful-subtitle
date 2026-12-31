@@ -67,8 +67,10 @@ export interface TranscriptPanelCallbacks {
    * neighbors はリスト上の前後の字幕（文やフレーズが字幕をまたいで切れているときの手がかり）。
    */
   onExplainWord?: (word: string, sentence: string, neighbors: CaptionNeighbors) => Promise<TranscriptWordMeaning>;
-  /** 単語をクリックしたとき、その単語を含む字幕一文の意味（和訳＋解説）を取得する。ポップアップ下段に出す。 */
-  onExplain?: (sentence: string, neighbors: CaptionNeighbors) => Promise<TranscriptMeaning>;
+  /** 単語をクリックしたとき、その単語を含む字幕一文の意味（和訳＋解説）を取得する。ポップアップ下段に出す。
+   * 行の表示のために取得している途中でカーソルが行を離れたら、signal で中断を伝える。
+   */
+  onExplain?: (sentence: string, neighbors: CaptionNeighbors, signal: AbortSignal) => Promise<TranscriptMeaning>;
   /**
    * エラーの「ブラウザでログイン」ボタンで Claude サブスク接続の再ログインを依頼する。
    * 成功したら、そのボタンを出していたポップアップ・行の解説を取り直す。
@@ -521,6 +523,7 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
   const leavePanel = (): void => {
     if (!inPanel) return;
     inPanel = false;
+    for (const { rm } of entriesById.values()) scheduleRowCancel(rm);
     if (!hoverPopup && !asking) cb.onHoverEnd?.({ resume: true });
   };
   panelHost.addEventListener('mouseleave', leavePanel);
@@ -691,6 +694,10 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
     state: 'loading' | 'done' | 'error' | null;
     seq: number;
     retryArmed: boolean;
+    /** 取得中だけ入る。結果が要らなくなったことを伝える（ほかに待つ表示が無ければ読み込みを止める）。 */
+    release: (() => void) | null;
+    /** 取得中に行を離れてから、読み込みを止めるまでの猶予。 */
+    leaveTimer: ReturnType<typeof setTimeout> | undefined;
   }
   type RowItem = { entry: TranscriptEntry; row: HTMLDivElement; en: HTMLDivElement; ja: HTMLDivElement; rm: RowMeaning };
   const entriesById = new Map<number, RowItem>();
@@ -1123,20 +1130,34 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
   // 求めても API へは1回だけ送る（background のキャッシュは完了後にしか効かないため）。
   // 決着（成功・失敗とも）したら外すので、以降の要求はキャッシュ側に任せる。
   // 前後の字幕が違えば別の要求（解説が変わりうる）なので、キーに含める。
-  const explainInFlight = new Map<string, Promise<TranscriptMeaning>>();
-  const explainOnce = (sentence: string, neighbors: CaptionNeighbors): Promise<TranscriptMeaning> => {
+  // 結果が要らなくなった側は release を呼ぶ。待つ表示が無くなったら読み込みを止める。
+  interface Explaining { result: Promise<TranscriptMeaning>; users: number; stop: AbortController }
+  const explainInFlight = new Map<string, Explaining>();
+  const explainOnce = (sentence: string, neighbors: CaptionNeighbors): { result: Promise<TranscriptMeaning>; release: () => void } => {
     const key = JSON.stringify([sentence, neighbors.before ?? [], neighbors.after ?? []]);
     let p = explainInFlight.get(key);
     if (!p) {
-      p = cb.onExplain!(sentence, neighbors);
+      const stop = new AbortController();
+      p = { result: cb.onExplain!(sentence, neighbors, stop.signal), users: 0, stop };
       explainInFlight.set(key, p);
       // 片付け用の then は失敗も受けるので、共有の promise から未処理の reject は出ない。
+      const started = p;
       const forget = (): void => {
-        explainInFlight.delete(key);
+        if (explainInFlight.get(key) === started) explainInFlight.delete(key);
       };
-      p.then(forget, forget);
+      started.result.then(forget, forget);
     }
-    return p;
+    const shared = p;
+    shared.users++;
+    let released = false;
+    const release = (): void => {
+      if (released) return;
+      released = true;
+      if (--shared.users > 0 || explainInFlight.get(key) !== shared) return;
+      explainInFlight.delete(key); // 戻ってきたら新しく取り直す
+      shared.stop.abort();
+    };
+    return { result: shared.result, release };
   };
 
   /**
@@ -1262,7 +1283,8 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
       });
     }
     if (cb.onExplain) {
-      void explainOnce(sentence, neighbors).then((res) => {
+      // 単語はクリックして開いた解説なので、閉じても最後まで読み込む（release しない）。
+      void explainOnce(sentence, neighbors).result.then((res) => {
         if (seq !== hoverSeq || !hoverPopup) return;
         sentRes = res;
         rerender();
@@ -1298,11 +1320,27 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
   /** 差し込み表示を取り除き、進行中の応答を無効化する（英文更新・全消去時）。 */
   const resetRowMeaning = (rm: RowMeaning): void => {
     rm.seq++;
+    clearTimeout(rm.leaveTimer);
+    rm.leaveTimer = undefined;
+    rm.release?.();
+    rm.release = null;
     if (rm.el?.contains(shadow.activeElement)) endAsking();
     rm.el?.remove();
     rm.el = null;
     rm.ask = null;
     rm.state = null;
+  };
+
+  /**
+   * 取得中の行からカーソルが離れた。少し待っても戻らなければ読み込みを止め、行を元に戻す。
+   * もう一度カーソルを置けば最初から取り直す。取得済み・エラーの表示は残す。
+   */
+  const scheduleRowCancel = (rm: RowMeaning): void => {
+    if (rm.state !== 'loading') return;
+    clearTimeout(rm.leaveTimer);
+    rm.leaveTimer = setTimeout(() => {
+      if (rm.state === 'loading') resetRowMeaning(rm);
+    }, CLOSE_GRACE_MS);
   };
 
   /** 行の和訳＋解説の下に置く質問欄。 */
@@ -1393,14 +1431,18 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
       if (rows[rows.length - 1]?.el === item.row) followBottom();
     };
     settle(null);
-    void explainOnce(item.entry.english, neighborsOf(item.entry)).then(
+    const { result, release } = explainOnce(item.entry.english, neighborsOf(item.entry));
+    rm.release = release;
+    void result.then(
       (res) => {
-        if (seq !== rm.seq) return; // 英文更新・全消去で無効化済み
+        if (seq !== rm.seq) return; // 英文更新・全消去・カーソルが離れたことで無効化済み
+        rm.release = null;
         rm.state = res.ok ? 'done' : 'error';
         settle(res);
       },
       () => {
         if (seq !== rm.seq) return;
+        rm.release = null;
         rm.state = 'error';
         settle({ ok: false, error: '和訳を取得できませんでした。' });
       },
@@ -1432,8 +1474,12 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
       clearRowDwell();
       scheduleClose();
       const item = entriesById.get(entry.id);
-      if (item) item.rm.retryArmed = true;
+      if (item) {
+        item.rm.retryArmed = true;
+        scheduleRowCancel(item.rm);
+      }
     });
+    row.addEventListener('mouseenter', () => clearTimeout(entriesById.get(entry.id)?.rm.leaveTimer));
     // 単語以外（語間・余白・行末の空き・和訳欄）でマウスを動かしたら行のドウェルを始める。
     // 単語に入ったら取り消す（単語の上は単語ポップアップの担当）。
     // mouseover ではなく mousemove を使うのは、再生中の自動スクロールで止まったカーソルの
@@ -1463,7 +1509,7 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
     const ja = document.createElement('div');
     ja.className = 'ja';
 
-    entriesById.set(entry.id, { entry, row, en, ja, rm: { el: null, ask: null, state: null, seq: 0, retryArmed: false } });
+    entriesById.set(entry.id, { entry, row, en, ja, rm: { el: null, ask: null, state: null, seq: 0, retryArmed: false, release: null, leaveTimer: undefined } });
     renderWords(entry, row, en);
 
     row.append(en, ja);

@@ -53,6 +53,17 @@ describe('boundary + handler + native scheduler', () => {
     expect(h.port.postMessage.mock.lastCall![0].user).toContain('\nB');
     h.finish('translated B'); expect(await b).toEqual({ ok: true, text: 'translated B' });
   });
+  it('cancelRequest は同じタブの同じ番号の要求だけを止め、結果を保存しない', async () => {
+    const h = harness();
+    const row = h.boundary.dispatch({ type: 'explainSentence', text: 'row', requestId: 'r1' }, video())!; await flush();
+    await h.boundary.dispatch({ type: 'cancelRequest', requestId: 'r1' }, video(2));
+    await h.boundary.dispatch({ type: 'cancelRequest', requestId: 'other' }, video());
+    expect(h.port.disconnect).not.toHaveBeenCalled();
+    await h.boundary.dispatch({ type: 'cancelRequest', requestId: 'r1' }, video());
+    expect(h.port.disconnect).toHaveBeenCalledTimes(1);
+    expect(await row).toMatchObject({ ok: false, code: 'CANCELED' });
+    expect(h.deps.setCached).not.toHaveBeenCalled();
+  });
   it('retires pending A before reading cached B without canceling active work, interactions or other tabs', async () => {
     const h = harness(); const active = h.send('X', 2); await flush();
     const pending = h.send('A'); await flush();

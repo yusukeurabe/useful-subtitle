@@ -69,6 +69,34 @@ describe('native scheduler', () => {
     h.ports[0]!.reply({ id: '1', ok: true, text: 'late' });
     h.finish('other'); expect(await b).toBe('other');
   });
+  it('中断の合図で送信中の要求を止め、接続を閉じて次の要求へ進む', async () => {
+    const h = harness(); const stop = new AbortController();
+    const a = h.client.request({ model: 'm', system: 's', user: 'row' }, { kind: 'interactive', tabId: 1, signal: stop.signal });
+    const b = h.send('next', 1, 'interactive');
+    stop.abort();
+    await expect(a).rejects.toMatchObject({ code: 'CANCELED' });
+    expect(h.ports[0]!.disconnect).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(750);
+    h.finish('next ok'); expect(await b).toBe('next ok');
+  });
+  it('待機中の要求の中断は、送信中の要求に影響しない', async () => {
+    const h = harness(); const stop = new AbortController(); const a = h.send('active');
+    const b = h.client.request({ model: 'm', system: 's', user: 'row' }, { kind: 'interactive', tabId: 1, signal: stop.signal });
+    stop.abort();
+    await expect(b).rejects.toMatchObject({ code: 'CANCELED' });
+    expect(h.ports[0]!.disconnect).not.toHaveBeenCalled();
+    h.finish(); expect(await a).toBe('ok');
+    expect(h.ports[0]!.postMessage).toHaveBeenCalledTimes(1);
+  });
+  it('同じ要求を待つ人がほかにいれば、片方の中断では止めない', async () => {
+    const h = harness(); const stop = new AbortController();
+    const params = { model: 'm', system: 's', user: 'same' };
+    void h.client.request(params, { kind: 'interactive', tabId: 1, signal: stop.signal });
+    const b = h.client.request(params, { kind: 'interactive', tabId: 1 });
+    stop.abort();
+    expect(h.ports[0]!.disconnect).not.toHaveBeenCalled();
+    h.finish(); expect(await b).toBe('ok');
+  });
   it('drops pending tab requests without affecting active other tab', async () => {
     const h = harness(); const a = h.send('active'); const b = h.send('pending', 2); const c = h.send('click', 2, 'interactive');
     h.client.dropTab(2);

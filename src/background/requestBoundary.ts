@@ -34,7 +34,7 @@ export function isRequest(value: unknown): value is RequestMessage {
     case 'ping': return true;
     case 'login': return true;
     case 'translateLine': return text('text') && withNeighbors();
-    case 'explainSentence': return text('text') && withNeighbors();
+    case 'explainSentence': return text('text') && optional('requestId', 64) && withNeighbors();
     case 'explainSelection': return text('selection', 2048) && text('context') && withNeighbors();
     case 'askLine': return text('question', 500) && text('text') && optional('selection', 2048)
       && optional('explanation', 2000) && history() && withNeighbors();
@@ -48,6 +48,8 @@ export function isRequest(value: unknown): value is RequestMessage {
 export function createRequestBoundary(deps: HandlerDeps, native: { reset: () => void; dropTab: (tabId: number) => void; retireTranslation: (tabId: number) => void }) {
   let settingsRevision = 0;
   const tabs = new Map<number, { url: string; text?: string; translation: number }>();
+  // 途中でやめられる要求（requestId 付き）。番号はタブの中でだけ通じる。
+  const cancelable = new Map<string, AbortController>();
   const dropTab = (tabId: number): void => {
     tabs.delete(tabId);
     native.dropTab(tabId);
@@ -64,6 +66,11 @@ export function createRequestBoundary(deps: HandlerDeps, native: { reset: () => 
     if (content && value?.type === 'ping') return undefined;
     if (content && value?.type === 'contextChanged') {
       dropTab(tabId!);
+      return Promise.resolve({ ok: true as const, text: '' });
+    }
+    if (content && value?.type === 'cancelRequest') {
+      const { requestId } = value as { requestId?: unknown };
+      if (typeof requestId === 'string') cancelable.get(`${tabId}:${requestId}`)?.abort();
       return Promise.resolve({ ok: true as const, text: '' });
     }
     if (!isRequest(message)) return undefined;
@@ -84,11 +91,16 @@ export function createRequestBoundary(deps: HandlerDeps, native: { reset: () => 
     }
     const revision = settingsRevision;
     const translation = state?.translation;
-    return handleRequest(message, deps, {
+    const cancelKey = content && message.type === 'explainSentence' && message.requestId ? `${tabId}:${message.requestId}` : undefined;
+    const controller = cancelKey ? new AbortController() : undefined;
+    if (cancelKey) cancelable.set(cancelKey, controller!);
+    const response = handleRequest(message, deps, {
       tabId: content ? tabId : undefined,
       isCurrent: () => settingsRevision === revision && (!content || tabs.get(tabId!) === state),
       canDispatchSubscription: () => message.type !== 'translateLine' || state?.translation === translation,
+      signal: controller?.signal,
     });
+    return cancelKey ? response.finally(() => cancelable.delete(cancelKey)) : response;
   };
   return { dispatch, dropTab, settingsChanged };
 }

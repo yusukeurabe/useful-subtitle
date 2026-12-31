@@ -40,7 +40,7 @@ it('updates a rolling row in place and uses the latest sentence for word explana
     expect(row.querySelector('.ja')!.textContent).toBe('');
     wordsOf(row)[1].click();
     await vi.advanceTimersByTimeAsync(1000);
-    expect(onExplain).toHaveBeenCalledWith('Good morning', {});
+    expect(onExplain).toHaveBeenCalledWith('Good morning', {}, expect.any(AbortSignal));
     expect(shadow.querySelector('.hover-popup')!.textContent).toContain('おはよう');
     row.click();
     expect(onSeek).toHaveBeenCalledWith(10);
@@ -66,7 +66,7 @@ it('単語クリックで、リスト上の前後の字幕を解説に添える�
     await vi.advanceTimersByTimeAsync(1000);
     const neighbors = { before: ['So, about dinner?'], after: ['a rain check on that.'] };
     expect(onExplainWord).toHaveBeenCalledWith('take', "I'm gonna take", neighbors);
-    expect(onExplain).toHaveBeenCalledWith("I'm gonna take", neighbors);
+    expect(onExplain).toHaveBeenCalledWith("I'm gonna take", neighbors, expect.any(AbortSignal));
   } finally { panel.destroy(); vi.useRealTimers(); }
 });
 
@@ -1508,6 +1508,69 @@ describe('createTranscriptPanel — 行の単語以外ホバーで和訳＋解�
     move(enOf(rowsOf()[1]));
     await vi.advanceTimersByTimeAsync(1000);
     expect(onExplain).toHaveBeenCalledTimes(2);
+  });
+
+  /** 応答を返さない onExplain。中断の合図（signal）を調べるために使う。 */
+  function pendingExplain() {
+    return vi.fn((_s: string, _n: unknown, _signal: AbortSignal) => new Promise<TranscriptMeaning>(() => {}));
+  }
+
+  it('取得中に行を離れたら読み込みを止めて表示を消し、もう一度置くと取り直す', async () => {
+    const onExplain = pendingExplain();
+    panel = createTranscriptPanel({ onSeek: () => {}, onExplain });
+    panel.append({ id: 1, english: 'Hello there', videoTime: 1 });
+    const row = rowsOf()[0];
+    move(enOf(row));
+    await vi.advanceTimersByTimeAsync(1000);
+    const signal = onExplain.mock.calls[0]![2];
+
+    row.dispatchEvent(new Event('mouseleave'));
+    await vi.advanceTimersByTimeAsync(199);
+    expect(signal.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(signal.aborted).toBe(true);
+    expect(meaningOf(row)).toBeNull();
+
+    move(enOf(row));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(onExplain).toHaveBeenCalledTimes(2);
+    expect(onExplain.mock.calls[1]![2].aborted).toBe(false);
+  });
+
+  it('取得中に一瞬だけ行を外れて戻ったときは読み込みを続ける', async () => {
+    const onExplain = pendingExplain();
+    panel = createTranscriptPanel({ onSeek: () => {}, onExplain });
+    panel.append({ id: 1, english: 'Hello there', videoTime: 1 });
+    const row = rowsOf()[0];
+    move(enOf(row));
+    await vi.advanceTimersByTimeAsync(1000);
+    row.dispatchEvent(new Event('mouseleave'));
+    await vi.advanceTimersByTimeAsync(100);
+    row.dispatchEvent(new Event('mouseenter'));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(onExplain.mock.calls[0]![2].aborted).toBe(false);
+    expect(meaningOf(row)!.querySelector('.loading')).not.toBeNull();
+  });
+
+  it('クリックで開いた単語ポップアップが同じ文を待っていれば、行を離れても読み込みを止めない', async () => {
+    let resolve: (v: TranscriptMeaning) => void = () => {};
+    const onExplain = vi.fn((_s: string, _n: unknown, _signal: AbortSignal) => new Promise<TranscriptMeaning>((r) => { resolve = r; }));
+    panel = createTranscriptPanel({ onSeek: () => {}, onExplain });
+    panel.append({ id: 1, english: 'Break a leg!', videoTime: 1 });
+    const row = rowsOf()[0];
+    move(enOf(row));
+    await vi.advanceTimersByTimeAsync(1000);
+    wordsOf(row)[0].click();
+    expect(onExplain).toHaveBeenCalledTimes(1);
+    row.dispatchEvent(new Event('mouseleave'));
+    const popup = shadow().querySelector('.hover-popup')!;
+    popup.dispatchEvent(new Event('mouseenter'));
+    await vi.advanceTimersByTimeAsync(300);
+    expect(meaningOf(row)).toBeNull();
+    expect(onExplain.mock.calls[0]![2].aborted).toBe(false);
+    resolve({ ok: true, translation: '頑張って！', explanation: '' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(popup.textContent).toContain('頑張って！');
   });
 
   it('取得済み・取得中の行ではマウスを動かしてもドウェルを始めない', async () => {

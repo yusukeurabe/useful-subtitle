@@ -1,4 +1,5 @@
 import type {
+  CancelRequestMessage,
   RequestMessage,
   ResponseMessage,
   TranslateLineRequest,
@@ -42,6 +43,13 @@ export function normalizeSendError(
     code: 'UNKNOWN',
     error: text || 'メッセージの送信に失敗しました',
   };
+}
+
+/** requestId を付けて送った要求を取り消す。届かなくても困らない（最後まで読み込まれるだけ）ので失敗は無視する。 */
+export function cancelRequest(requestId: string): void {
+  try {
+    void chrome.runtime.sendMessage({ type: 'cancelRequest', requestId } satisfies CancelRequestMessage).catch(() => {});
+  } catch { /* 拡張の再読み込み後は次の通常要求で再読み込みを案内する。 */ }
 }
 
 /**
