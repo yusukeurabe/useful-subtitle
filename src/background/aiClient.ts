@@ -20,6 +20,8 @@ export interface AnthropicParams {
   system: string;
   user: string;
   maxTokens?: number;
+  /** 途中でやめるとき（中断すると CANCELED で失敗する）。 */
+  signal?: AbortSignal;
 }
 
 /** fetch に渡す URL と init を組み立てる（純粋関数・テスト容易）。 */
@@ -47,6 +49,7 @@ export function buildAnthropicRequest(params: AnthropicParams): {
         'anthropic-dangerous-direct-browser-access': 'true',
       },
       body: JSON.stringify(body),
+      ...(params.signal ? { signal: params.signal } : {}),
     },
   };
 }
@@ -82,10 +85,15 @@ export async function callAnthropic(
 ): Promise<string> {
   const { url, init } = buildAnthropicRequest(params);
 
+  const ensureNotCanceled = (): void => {
+    if (params.signal?.aborted) throw new AiError('CANCELED', '読み込みを途中でやめました。');
+  };
+
   let res: Response;
   try {
     res = await fetchImpl(url, init);
   } catch (e) {
+    ensureNotCanceled();
     throw new AiError('NETWORK', `ネットワークエラー: ${(e as Error).message}`);
   }
 
@@ -98,6 +106,7 @@ export async function callAnthropic(
   }
 
   const json: AnthropicResponseShape | null = await res.json().catch(() => null);
+  ensureNotCanceled();
   if (json?.stop_reason === 'refusal') {
     throw new AiError('UNKNOWN', 'AI がこのリクエストへの回答を拒否しました。');
   }

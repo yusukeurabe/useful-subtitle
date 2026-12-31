@@ -121,7 +121,7 @@ function isWordExplanationFormatted(raw: string): boolean {
 export async function handleRequest(
   req: RequestMessage,
   deps: HandlerDeps,
-  context: { tabId?: number; isCurrent?: () => boolean; canDispatchSubscription?: () => boolean } = {},
+  context: { tabId?: number; isCurrent?: () => boolean; canDispatchSubscription?: () => boolean; signal?: AbortSignal } = {},
 ): Promise<ResponseMessage | WordInfoResponse | AudioResponse> {
   // 同意前は、AI だけでなく辞書・発音音声のサービスにも何も送らない（Chrome ウェブストアの規約）。
   if (req.type === 'lookupWord' || req.type === 'playAudio') {
@@ -160,6 +160,7 @@ export async function handleRequest(
   try {
     const ensureCurrent = (): void => {
       if (context.isCurrent && !context.isCurrent()) throw new AiError('CANCELED', '設定またはページが変更されました。');
+      if (context.signal?.aborted) throw new AiError('CANCELED', '読み込みを途中でやめました。');
     };
     const settings = await deps.getSettings();
     ensureCurrent();
@@ -187,6 +188,7 @@ export async function handleRequest(
       };
     }
 
+    const cancel = context.signal ? { signal: context.signal } : {};
     const call = (params: NativeParams): Promise<string> => {
       ensureCurrent();
       if (settings.provider === 'claude-subscription') {
@@ -195,9 +197,9 @@ export async function handleRequest(
         if (context.canDispatchSubscription && !context.canDispatchSubscription()) {
           throw new AiError('CANCELED', '新しい字幕に切り替わりました。');
         }
-        return deps.callSubscription(params, { kind: req.type === 'translateLine' ? 'translation' : 'interactive', tabId: context.tabId, retry: req.type === 'ping' });
+        return deps.callSubscription(params, { kind: req.type === 'translateLine' ? 'translation' : 'interactive', tabId: context.tabId, retry: req.type === 'ping', ...cancel });
       }
-      return deps.callAi({ ...params, apiKey: settings.apiKey });
+      return deps.callAi({ ...params, apiKey: settings.apiKey, ...cancel });
     };
     if (req.type === 'ping') {
       const text = await call({

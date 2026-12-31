@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { vi, describe, it, expect } from 'vitest';
 import {
   buildAnthropicRequest,
   parseAnthropicResponse,
@@ -113,6 +113,16 @@ describe('callAnthropic', () => {
     await expect(
       callAnthropic(base, fakeFetch as unknown as typeof fetch),
     ).rejects.toMatchObject({ code: 'RATE_LIMIT' });
+  });
+
+  it('途中でやめたら通信を中断し、CANCELED で失敗する', async () => {
+    const stop = new AbortController();
+    const fakeFetch = vi.fn((_url: string, init: RequestInit) => new Promise<Response>((_, reject) => {
+      init.signal!.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+    }));
+    const pending = callAnthropic({ ...base, signal: stop.signal }, fakeFetch as unknown as typeof fetch);
+    stop.abort();
+    await expect(pending).rejects.toMatchObject({ code: 'CANCELED' });
   });
 
   it('throws NETWORK when fetch rejects', async () => {

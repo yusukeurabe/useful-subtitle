@@ -15,7 +15,7 @@ import { createHoverPause } from './hoverPause';
 import { BEFORE_COUNT, createCaptionTimeline } from './captionContext';
 import { createLineStartTracker } from './lineStart';
 import { extractContentId, createTitleSwitchDetector } from './contentIdentity';
-import { sendRequest } from '../shared/messages';
+import { cancelRequest, sendRequest } from '../shared/messages';
 import { answerPresence, type PageUse } from '../shared/presence';
 import { parseExplanation, parseSentenceMeaning } from '../shared/explanation';
 import type { AskLineRequest, ErrorResponse } from '../shared/types';
@@ -157,8 +157,10 @@ async function main(): Promise<void> {
           const { senses, explanation, verbBase } = parseExplanation(res.text);
           return verbBase ? { ok: true, senses, explanation, verbBase } : { ok: true, senses, explanation };
         },
-        onExplain: async (sentence, neighbors) => {
-          const res = await sendRequest({ type: 'explainSentence', text: sentence, ...neighbors });
+        onExplain: async (sentence, neighbors, signal) => {
+          const requestId = crypto.randomUUID();
+          signal.addEventListener('abort', () => cancelRequest(requestId), { once: true });
+          const res = await sendRequest({ type: 'explainSentence', text: sentence, requestId, ...neighbors });
           if (!res.ok) return loginableError(res);
           const { translation, explanation } = parseSentenceMeaning(res.text, sentence);
           return { ok: true, translation, explanation };

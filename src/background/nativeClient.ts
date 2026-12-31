@@ -12,6 +12,8 @@ export interface NativeContext {
   tabId?: number;
   /** 設定画面の明示的な接続テストだけ利用制限の再確認を許可する。 */
   retry?: boolean;
+  /** 途中でやめるとき。同じ要求を待っている人がほかにいれば、その要求は続ける。 */
+  signal?: AbortSignal;
 }
 interface Job {
   id: string;
@@ -21,6 +23,8 @@ interface Job {
   promise: Promise<string>;
   resolve: (text: string) => void;
   reject: (error: AiError) => void;
+  /** この要求を待っている人の数（同じ要求はまとめる）。全員がやめたら取り消す。 */
+  waiters: number;
   /** login() の重複呼び出しで同一の Promise を返すために保持する。 */
   done?: Promise<void>;
 }
@@ -158,7 +162,28 @@ export function createNativeClient(connect = () => chrome.runtime.connectNative(
       reset('NATIVE_SETUP');
     }
   };
+  /** 送信中の要求を取り消す。接続を閉じると、接続プログラムが Claude Code の処理を止める。 */
+  const cancelActive = (): void => {
+    active?.reject(failure('CANCELED'));
+    close();
+    active = undefined;
+    pump();
+  };
+  /** 要求を待つ人に加える。signal で全員がやめたら、待機中でも送信中でも取り消す。 */
+  const join = (job: Job, signal: AbortSignal | undefined): Promise<string> => {
+    job.waiters++;
+    signal?.addEventListener('abort', () => {
+      if (--job.waiters > 0) return;
+      const queued = interactive.indexOf(job);
+      if (queued !== -1) interactive.splice(queued, 1);
+      else if (translations.get(job.context.tabId) === job) translations.delete(job.context.tabId);
+      else if (active === job) { cancelActive(); return; }
+      job.reject(failure('CANCELED'));
+    }, { once: true });
+    return job.promise;
+  };
   const request = (params: NativeParams, context: NativeContext): Promise<string> => {
+    if (context.signal?.aborted) return Promise.reject(failure('CANCELED'));
     if (Date.now() < cooldownUntil && !context.retry) return Promise.reject(failure(cooldownCode));
     const key = JSON.stringify([context.tabId, context.kind, params.model, params.system, params.user, params.maxTokens]);
     const same = [active, ...interactive, ...translations.values()].find(job => job?.key === key);
@@ -169,19 +194,20 @@ export function createNativeClient(connect = () => chrome.runtime.connectNative(
         pending.reject(failure('CANCELED'));
         translations.delete(context.tabId);
       }
-      return same.promise;
+      return join(same, context.signal);
     }
     if (context.kind === 'interactive' && interactive.length >= 8) return Promise.reject(failure('BUSY'));
     if (context.kind === 'translation' && !translations.has(context.tabId) && translations.size >= 8) return Promise.reject(failure('BUSY'));
     let resolve!: Job['resolve'];
     let reject!: Job['reject'];
     const promise = new Promise<string>((yes, no) => { resolve = yes; reject = no; });
-    const job: Job = { id: String(++sequence), key, params, context, promise, resolve, reject };
+    const job: Job = { id: String(++sequence), key, params, context, promise, resolve, reject, waiters: 0 };
     if (context.kind === 'interactive') interactive.push(job);
     else {
       translations.get(context.tabId)?.reject(failure('CANCELED'));
       translations.set(context.tabId, job);
     }
+    void join(job, context.signal);
     pump();
     return promise;
   };
@@ -194,12 +220,7 @@ export function createNativeClient(connect = () => chrome.runtime.connectNative(
     for (let i = interactive.length - 1; i >= 0; i--) {
       if (interactive[i]!.context.tabId === tabId) interactive.splice(i, 1)[0]!.reject(failure('CANCELED'));
     }
-    if (active?.context.tabId === tabId) {
-      active.reject(failure('CANCELED'));
-      close();
-      active = undefined;
-      pump();
-    }
+    if (active?.context.tabId === tabId) cancelActive();
   };
   /** Claude へのログインを依頼する。待機中の作業より先に実行し、重複呼び出しは同じ Promise を返す。 */
   const login = (): Promise<void> => {
@@ -209,7 +230,7 @@ export function createNativeClient(connect = () => chrome.runtime.connectNative(
     let reject!: Job['reject'];
     const promise = new Promise<string>((yes, no) => { resolve = yes; reject = no; });
     const done = promise.then(() => undefined);
-    const job: Job = { id: String(++sequence), key: 'login', params: { model: '', system: '', user: '' }, context: { kind: 'login' }, promise, resolve, reject, done };
+    const job: Job = { id: String(++sequence), key: 'login', params: { model: '', system: '', user: '' }, context: { kind: 'login' }, promise, resolve, reject, waiters: 1, done };
     interactive.unshift(job);
     pump();
     return done;
