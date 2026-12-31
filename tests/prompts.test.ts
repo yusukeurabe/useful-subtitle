@@ -213,6 +213,17 @@ describe('buildSentenceMeaningPrompt', () => {
     expect(system).toMatch(/全文|1文/);
   });
 
+  it('説明を先に書かせてから、それに合わせて訳させる（"Who was my husband to you?" の訳だけ人称が逆になった）', () => {
+    for (const n of [undefined, { before: ['a'], after: ['b'] }]) {
+      const { system } = buildSentenceMeaningPrompt('x', 'ja', n);
+      expect(system.indexOf('\n説明: ')).toBeGreaterThan(0);
+      expect(system.indexOf('\n説明: ')).toBeLessThan(system.indexOf('\n訳: '));
+      expect(system).toContain('先に書いた説明の内容と必ず一致させる');
+      expect(system).toContain('「私」と「あなた」を入れ替えない');
+      expect(buildTranslationPrompt('x', n).system).toContain('「私」と「あなた」を入れ替えない');
+    }
+  });
+
   it('「訳:」の行には和訳だけを書かせる（前後の字幕の有無によらず）', () => {
     for (const n of [undefined, { before: ['a'], after: ['b'] }]) {
       expect(buildSentenceMeaningPrompt('x', 'ja', n).system).toContain('「訳:」の行は和訳の文だけにする');

@@ -516,17 +516,30 @@ describe('handleRequest', () => {
       deps({
         callAi: async (p: AnthropicParams) => {
           received = p;
-          return 'AI_SENTENCE';
+          return '説明: 解説。\n訳: 和訳';
         },
         setCached: async (k: string, v: string) => {
           stored = [k, v];
         },
       }),
     );
-    expect(res).toEqual({ ok: true, text: 'AI_SENTENCE' });
+    expect(res).toEqual({ ok: true, text: '説明: 解説。\n訳: 和訳' });
     expect(received!.user).toContain('I could eat a horse.');
     expect(received!.system).toContain('訳:');
-    expect(stored![1]).toBe('AI_SENTENCE');
+    expect(stored![1]).toBe('説明: 解説。\n訳: 和訳');
+  });
+
+  it('explainSentence は和訳の行が無い応答を1回だけ聞き直し、直らなければ保存しない', async () => {
+    const req = { type: 'explainSentence', text: 'Run.' } as const;
+    const good = '説明: 解説。\n訳: 走れ。';
+    const setCached = vi.fn(async () => {});
+    const fixed = vi.fn<(p: AnthropicParams) => Promise<string>>().mockResolvedValueOnce('説明: 解説。').mockResolvedValueOnce(good);
+    expect(await handleRequest(req, deps({ callAi: fixed, setCached }))).toEqual({ ok: true, text: good });
+    expect(setCached).toHaveBeenCalledTimes(1);
+    const never = vi.fn(async () => '説明: 解説。');
+    expect(await handleRequest(req, deps({ callAi: never, setCached }))).toEqual({ ok: true, text: '説明: 解説。' });
+    expect(never).toHaveBeenCalledTimes(2);
+    expect(setCached).toHaveBeenCalledTimes(1);
   });
 
   describe('和訳の欄に説明が混ざった応答（「前後の字幕とつなげると、「…」という意味になります。」と出た）', () => {
