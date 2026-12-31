@@ -62,7 +62,7 @@ describe('boundary + handler + native scheduler', () => {
     expect(await h.send('B')).toEqual({ ok: true, text: 'cached B' });
     h.finish('translated X'); await active; await flush();
     expect(h.port.postMessage.mock.lastCall![0].user).toContain('explain');
-    h.finish('explanation'); await interactive; await flush();
+    h.finish('説明: 解説。\n訳: 和訳'); await interactive; await flush();
     expect(h.port.postMessage.mock.lastCall![0].user).toContain('\nother');
     h.finish('other translation'); await other; await flush();
     expect(h.port.postMessage).toHaveBeenCalledTimes(3);
@@ -174,7 +174,7 @@ describe('saved feature switches on subsequent requests', () => {
     h.boundary.settingsChanged();
     const explanation = h.boundary.dispatch({ type: 'explainSentence', text: 'a sentence' }, video());
     await flush();
-    if (provider === 'claude-subscription') h.finish('explanation');
+    if (provider === 'claude-subscription') h.finish('説明: 解説。\n訳: 和訳');
     expect(await explanation).toMatchObject({ ok: true });
   });
 
@@ -187,7 +187,7 @@ describe('saved feature switches on subsequent requests', () => {
     expect(h.deps.callSubscription).not.toHaveBeenCalled();
     const explanation = h.boundary.dispatch({ type: 'explainSentence', text: 'a sentence' }, video());
     await flush();
-    if (provider === 'claude-subscription') h.finish('explanation');
+    if (provider === 'claude-subscription') h.finish('説明: 解説。\n訳: 和訳');
     expect(await explanation).toMatchObject({ ok: true });
   });
 });

@@ -60,6 +60,11 @@ const CONTEXT_TRANSLATION_RULE =
   '訳す前に前後の字幕から場面と話の流れをつかみ、代名詞の指す人や物、省略された語、多義語・スラング・皮肉の意味、口調を' +
   '文脈に合わせて決める。前後の話と噛み合わない直訳はしない。文脈から決められないことは、勝手に補わない。\n';
 
+/** 話し手と聞き手を取り違えさせない指示（前後の字幕の有無によらず付ける）。 */
+const PERSON_RULE =
+  'I・my・me は話し手、you・your は聞き手のこととして訳し、「私」と「あなた」を入れ替えない' +
+  '（例: "Who was my husband to you?" は「あなたにとって、私の夫はどんな存在だったの？」）。自然なら省いてよい。\n';
+
 /** 字幕一文を日本語に翻訳するためのプロンプト。 */
 export function buildTranslationPrompt(line: string, neighbors?: CaptionNeighbors): PromptParts {
   const role = 'あなたはプロの字幕翻訳者です。英語の映像字幕を、自然で読みやすい日本語に翻訳します。';
@@ -67,12 +72,12 @@ export function buildTranslationPrompt(line: string, neighbors?: CaptionNeighbor
   if (hasNeighbors(neighbors)) {
     return {
       system:
-        `${role}\n${CONTEXT_TRANSLATION_RULE}${SPLIT_CAPTION_NOTE}` +
+        `${role}\n${CONTEXT_TRANSLATION_RULE}${PERSON_RULE}${SPLIT_CAPTION_NOTE}` +
         `訳すのは「対象の字幕」の部分だけで、前後の字幕の内容は訳文に含めない。${only}`,
       user: `${formatCaptionSequence(line, neighbors)}\n対象の字幕を日本語に訳してください。`,
     };
   }
-  return { system: role + only, user: `次の英語字幕を日本語に訳してください:\n${line}` };
+  return { system: `${role}\n${PERSON_RULE}${only}`, user: `次の英語字幕を日本語に訳してください:\n${line}` };
 }
 
 /**
@@ -316,6 +321,8 @@ function buildPhraseExplanationPrompt(
 /**
  * 字幕一文（sentence）まるごとの意味を解説するためのプロンプト。
  * 訳は全文の自然な和訳、説明はイディオム・句動詞・文法・ニュアンスを補足する。
+ * 説明を先に書かせる。訳を先に書かせると、分析する前に一発で訳すので、説明は正しいのに訳だけ間違うことがある
+ * （"Who was my husband to you?" の訳だけ「私にとって、あなたの夫は」と人称が逆になった）。画面では訳を上に出す。
  */
 export function buildSentenceMeaningPrompt(
   sentence: string,
@@ -323,20 +330,25 @@ export function buildSentenceMeaningPrompt(
   neighbors?: CaptionNeighbors,
 ): PromptParts {
   const label = LANGUAGE_LABEL[language];
+  const format =
+    '次の厳密な2行形式で、必ず「説明:」「訳:」の順に両方を出力してください（前置き・引用符・装飾は付けない）。\n';
+  const matching = '訳は、先に書いた説明の内容と必ず一致させる。\n';
   if (hasNeighbors(neighbors)) {
     // 訳は対象の字幕の部分だけ（前後の字幕の内容は含めない）。ただし意味は前後を踏まえて決め、
     // 字幕をまたぐ文・フレーズのつながりは説明で補足する。
     return {
       system:
         'あなたは日本語話者の英語学習を助けるチューターです。' +
-        '対象の字幕について、次の厳密な2行形式で出力してください（前置き・引用符・装飾は付けない）。\n' +
-        '訳: 対象の字幕の部分だけを、前後の字幕を踏まえた正しい意味で自然な日本語に訳す。' +
-        '前後の字幕の内容は訳に含めない。\n' +
-        CONTEXT_TRANSLATION_RULE +
-        TRANSLATION_ONLY_RULE +
+        `対象の字幕について、${format}` +
         `説明: ${label}で、文に含まれるイディオム・句動詞・文法・ニュアンスを簡潔に（2〜4文）。` +
         '文やフレーズが前後の字幕にまたがっている場合は、どの語句と続いて全体でどういう意味になるかも補足する。\n' +
+        '訳: 対象の字幕の部分だけを、前後の字幕を踏まえた正しい意味で自然な日本語に訳す。' +
+        '前後の字幕の内容は訳に含めない。\n' +
         '\n' +
+        matching +
+        CONTEXT_TRANSLATION_RULE +
+        PERSON_RULE +
+        TRANSLATION_ONLY_RULE +
         SPLIT_CAPTION_NOTE,
       user: `${formatCaptionSequence(sentence, neighbors)}\n対象の字幕の意味を教えてください。`,
     };
@@ -344,10 +356,13 @@ export function buildSentenceMeaningPrompt(
   return {
     system:
       'あなたは日本語話者の英語学習を助けるチューターです。' +
-      '字幕の一文について、次の厳密な2行形式で出力してください（前置き・引用符・装飾は付けない）。\n' +
+      `字幕の一文について、${format}` +
+      `説明: ${label}で、文に含まれるイディオム・句動詞・文法・ニュアンスを簡潔に（2〜4文）。\n` +
       '訳: 文全体の自然な日本語訳を1文で。語句に分割せず全文を訳す。\n' +
-      TRANSLATION_ONLY_RULE +
-      `説明: ${label}で、文に含まれるイディオム・句動詞・文法・ニュアンスを簡潔に（2〜4文）。`,
+      '\n' +
+      matching +
+      PERSON_RULE +
+      TRANSLATION_ONLY_RULE,
     user: `次の英文の意味を教えてください:\n"${sentence}"`,
   };
 }

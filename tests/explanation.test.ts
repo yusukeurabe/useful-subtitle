@@ -347,6 +347,23 @@ describe('stripVerbBaseLine のアクセント付きの原形', () => {
   });
 });
 
+describe('説明が先の応答', () => {
+  it('和訳を解説に混ぜず、それぞれに分ける', () => {
+    expect(parseSentenceMeaning('説明: 関係を問う表現。\n2行目。\n訳: あなたにとって、私の夫はどんな存在だったの？')).toEqual({
+      translation: 'あなたにとって、私の夫はどんな存在だったの？',
+      explanation: '関係を問う表現。\n2行目。',
+    });
+  });
+
+  it('説明の中に「訳:」で始まる行があっても、最後の行を和訳とする', () => {
+    expect(parseSentenceMeaning('説明: 直訳は次のとおり。\n訳: 直訳\n訳: 自然な和訳').translation).toBe('自然な和訳');
+  });
+
+  it('説明に混ざった和訳以外の文章も見つける', () => {
+    expect(hasTranslationCommentary('説明: 解説。\n訳: 「走る」という意味です。', 'Run.')).toBe(true);
+  });
+});
+
 describe('和訳の欄に混ざった説明', () => {
   const src = 'the operatives who run those investigations';
   const ja = 'それらの捜査を行う工作員たちは';

@@ -33,10 +33,12 @@ const EXPLANATION_PROMPT_VERSION = 'v17';
  * 形式を変えたら上げる。
  */
 // v3: 代名詞・多義語・口調を前後の字幕に合わせて訳させる。
-const SENTENCE_PROMPT_VERSION = 'v3';
+// v4: 説明を先に書かせて訳を合わせ、話し手と聞き手を入れ替えない指示を加えた（訳だけ人称が逆のまま保存されていた）。
+const SENTENCE_PROMPT_VERSION = 'v4';
 
 /** translateLine プロンプトのバージョン。v1 は前後の字幕を渡さず一文だけで訳していた（バージョン欄なし）。 */
-const TRANSLATION_PROMPT_VERSION = 'v2';
+// v3: 話し手と聞き手を入れ替えない指示を加えた。
+const TRANSLATION_PROMPT_VERSION = 'v3';
 
 /** 前後の字幕の区切り（字幕に出にくい Record Separator）。 */
 const LIST_SEP = '␞';

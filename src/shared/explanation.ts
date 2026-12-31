@@ -352,8 +352,16 @@ export interface SentenceMeaning {
   explanation: string;
 }
 
-/** 文の応答の「訳:」の行。 */
-const SENTENCE_TRANSLATION_LINE = /^訳(?:語)?[ \t]*[:：][ \t]*(.+?)[ \t]*$/m;
+/**
+ * 文の応答の「訳:」の行。説明が先の応答（今の形式）では最後の「訳:」、訳が先の応答（以前の形式）では最初のものを使う。
+ * 説明の本文に「訳:」で始まる行があっても、和訳と取り違えないため。
+ */
+function findTranslationLine(text: string): RegExpMatchArray | null {
+  const all = [...text.matchAll(/^訳(?:語)?[ \t]*[:：][ \t]*(.+?)[ \t]*$/gm)];
+  const explanationAt = text.search(/^説明[ \t]*[:：]/m);
+  const explanationFirst = explanationAt >= 0 && all.length > 0 && explanationAt < all[0].index;
+  return (explanationFirst ? all[all.length - 1] : all[0]) ?? null;
+}
 
 /** 和訳の末尾が「…」という意味になります。 のような説明の形か。 */
 const MEANING_ENDING = /[」』]\s*(?:という|といった|との|の)(?:意味|ニュアンス|意)(?:に(?:なる|なります)|です|だ|である|となる|となります)?[。．.]?\s*$/;
@@ -373,7 +381,7 @@ function isCommentary(translation: string, source: string): boolean {
 
 /** 文の応答の「訳:」の行に、和訳以外の文章が混ざっているか（AI に聞き直すかの判定用）。 */
 export function hasTranslationCommentary(raw: string, source: string): boolean {
-  const m = raw.match(SENTENCE_TRANSLATION_LINE);
+  const m = findTranslationLine(raw);
   return m !== null && isCommentary(m[1], source);
 }
 
@@ -403,7 +411,7 @@ function stripCommentary(translation: string, source: string): string {
 }
 
 /**
- * 文用の構造化レスポンス（「訳: …」「説明: …」）を分解する。
+ * 文用の構造化レスポンス（「説明: …」「訳: …」。順序はどちらでもよい）を分解する。
  * 単語用 parseExplanation と違い、訳は正規化・件数丸めをせず全文を保持する。
  * 訳に混ざった説明（「前後の字幕とつなげると、「…」という意味になります。」）は除く。source は元の英文。
  * 和訳が残らないときは、その文章を和訳としては出さず解説の先頭に回す。
@@ -413,8 +421,12 @@ export function parseSentenceMeaning(raw: string, source = ''): SentenceMeaning 
   const text = (raw ?? '').trim();
   if (!text) return { translation: '', explanation: '' };
 
-  const transMatch = text.match(SENTENCE_TRANSLATION_LINE);
-  const explMatch = text.match(/^説明[ \t]*[:：]\s*([\s\S]+)$/m);
+  const transMatch = findTranslationLine(text);
+  // 「訳:」の行を抜いた残りから説明を読む（訳が説明の後ろにあっても、解説に混ぜない）。
+  const rest = transMatch
+    ? text.slice(0, transMatch.index) + text.slice(transMatch.index! + transMatch[0].length)
+    : text;
+  const explMatch = rest.match(/^説明[ \t]*[:：]\s*([\s\S]+)$/m);
 
   const written = transMatch ? transMatch[1].trim() : '';
   const translation = stripCommentary(written, source);
@@ -423,7 +435,7 @@ export function parseSentenceMeaning(raw: string, source = ''): SentenceMeaning 
   if (explMatch) {
     explanation = explMatch[1].trim();
   } else if (transMatch) {
-    explanation = text.replace(transMatch[0], '').trim();
+    explanation = rest.trim();
   } else {
     explanation = text;
   }
