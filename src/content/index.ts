@@ -182,6 +182,12 @@ async function main(): Promise<void> {
       })
     : null;
   panel?.setVisible(!idSite);
+  // 字幕リストの単語ポップアップは、動画が再生されるまで残す。どの操作で再生しても閉じる。
+  // 止め直した後に遅れて届いた play（まだ停止中）では閉じない。
+  document.addEventListener('play', (e) => {
+    const video = findVideo();
+    if (video && e.target === video && !video.paused) panel?.closeWordPopup();
+  }, true);
   pageUse = () => {
     const uses = [overlay.pageUse(), panel?.pageUse() ?? null];
     return (['asking', 'asked', 'reading'] as const).find((use) => uses.includes(use)) ?? null;

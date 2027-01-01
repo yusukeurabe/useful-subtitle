@@ -5,7 +5,7 @@ import type { Overlay } from '../src/content/overlay';
 
 const mocks = vi.hoisted(() => ({
   observe: vi.fn(),
-  overlay: { renderLine: vi.fn(), clearLine: vi.fn(), setTranslation: vi.fn(), setPlaying: vi.fn(), syncMount: vi.fn() },
+  overlay: { renderLine: vi.fn(), clearLine: vi.fn(), setTranslation: vi.fn(), setPlaying: vi.fn(), syncMount: vi.fn(), occupiedRect: vi.fn(() => null) },
   panel: { clear: vi.fn(), append: vi.fn(), setTranslation: vi.fn(), updateActiveByTime: vi.fn(), setVisible: vi.fn() },
   request: vi.fn(),
   createPanel: vi.fn(),
@@ -134,6 +134,39 @@ it('pauses the video on a history word click when auto pause is on', async () =>
 it('leaves history word clicks to the row seek when auto pause is off', async () => {
   const { callbacks } = await bootWithAutoPause(false);
   expect(callbacks.onWordClick).toBeUndefined();
+});
+
+it('keeps the history word popup and the pause after the cursor leaves, until the video is played', async () => {
+  const actual = await vi.importActual<typeof import('../src/content/transcriptPanel')>('../src/content/transcriptPanel');
+  let panel!: import('../src/content/transcriptPanel').TranscriptPanel;
+  mocks.createPanel.mockImplementation(callbacks => (panel = actual.createTranscriptPanel(callbacks)));
+  mocks.request.mockResolvedValue({ ok: false, code: 'NETWORK', error: 'x' });
+  const { pause } = await bootWithAutoPause(true);
+  const video = document.querySelector('video')!;
+  let paused = false;
+  Object.defineProperty(video, 'paused', { configurable: true, get: () => paused });
+  pause.mockImplementation(() => { paused = true; });
+  const play = vi.spyOn(video, 'play').mockImplementation(async () => { paused = false; });
+  try {
+    panel.append({ id: 1, english: 'Hello there', videoTime: 1 });
+    const root = document.getElementById('useful-subtitle-transcript')!.shadowRoot!;
+    const host = root.querySelector('.host')!;
+    host.dispatchEvent(new Event('mouseenter'));
+    expect(paused).toBe(true);
+    root.querySelector<HTMLElement>('.word')!.click();
+    host.dispatchEvent(new Event('mouseleave'));
+    root.querySelector('.hover-popup')!.dispatchEvent(new Event('mouseleave'));
+    // リストに戻って外れても、再開しない。
+    host.dispatchEvent(new Event('mouseenter'));
+    host.dispatchEvent(new Event('mouseleave'));
+    await new Promise(resolve => setTimeout(resolve, 400));
+    expect(play).not.toHaveBeenCalled();
+    video.dispatchEvent(new Event('play')); // 止め直す前の再生の通知が遅れて届いた
+    expect(root.querySelector('.hover-popup')).not.toBeNull();
+    paused = false;
+    video.dispatchEvent(new Event('play'));
+    expect(root.querySelector('.hover-popup')).toBeNull();
+  } finally { panel.destroy(); }
 });
 
 it('pauses the video when the cursor enters the subtitle with hover pause on (default)', async () => {

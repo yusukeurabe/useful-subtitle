@@ -986,7 +986,7 @@ describe('createTranscriptPanel — 単語クリックで2段ポップアップ�
       expect(highlighted()).toEqual([one]);
     });
 
-    it('ポップアップが閉じるとハイライトも消える（離れたとき・Esc）', async () => {
+    it('ポップアップが閉じるとハイライトも消える（再生されたとき・Esc）', async () => {
       panel = makePanel();
       panel.append({ id: 1, english: 'one two', videoTime: 1 });
       const row = rowsOf()[0];
@@ -996,6 +996,8 @@ describe('createTranscriptPanel — 単語クリックで2段ポップアップ�
       await vi.advanceTimersByTimeAsync(1000);
       row.dispatchEvent(new Event('mouseleave'));
       await vi.advanceTimersByTimeAsync(300);
+      expect(highlighted()).toEqual([one]);
+      panel.closeWordPopup();
       expect(popup()).toBeNull();
       expect(highlighted()).toEqual([]);
 
@@ -1793,7 +1795,7 @@ describe('createTranscriptPanel — 履歴パネルのホバーで一時停止�
     expect(onHoverEnd).not.toHaveBeenCalled();
   });
 
-  it('単語ポップアップが開いている間はパネルを出てもホバー継続（ポップアップが閉じたら終了）', async () => {
+  it('単語をクリックしたら、パネルやポップアップから外れても閉じず、再開も通知しない', async () => {
     const onHoverEnd = vi.fn();
     panel = createTranscriptPanel({
       onSeek: () => {},
@@ -1805,21 +1807,45 @@ describe('createTranscriptPanel — 履歴パネルのホバーで一時停止�
     panelEl().dispatchEvent(new Event('mouseenter'));
     await openWordPopup();
 
-    // パネルからポップアップへ移る途中。ポップアップが開いているので再開しない。
     panelEl().dispatchEvent(new Event('mouseleave'));
     popup()!.dispatchEvent(new Event('mouseenter'));
-    await vi.advanceTimersByTimeAsync(1000);
-    expect(onHoverEnd).not.toHaveBeenCalled();
-
-    // ポップアップからも出て、猶予の後に閉じたら再開を通知する。
     popup()!.dispatchEvent(new Event('mouseleave'));
-    await vi.advanceTimersByTimeAsync(200);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(popup()).not.toBeNull();
+
+    panel.closeWordPopup();
     expect(popup()).toBeNull();
-    expect(onHoverEnd).toHaveBeenCalledTimes(1);
-    expect(onHoverEnd).toHaveBeenCalledWith({ resume: true });
+    expect(onHoverEnd).toHaveBeenCalledWith({ resume: false });
+    expect(onHoverEnd).not.toHaveBeenCalledWith({ resume: true });
   });
 
-  it('パネル内にいる間にポップアップが閉じても（Esc）ホバー終了は通知しない', async () => {
+  it('単語ポップアップは、リストの余白を押しても残り、リストの外を押す・行を押す・パネルを閉じると閉じる', async () => {
+    const onSeek = vi.fn();
+    panel = createTranscriptPanel({
+      onSeek,
+      onExplainWord: async () => ({ ok: true, senses: [], explanation: '' }),
+    });
+    panel.toggleOpen();
+    panel.append({ id: 1, english: 'Hello there', videoTime: 1 });
+    const press = (el: Element): boolean => el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, composed: true }));
+
+    await openWordPopup();
+    press(shadow().querySelector('.list')!);
+    expect(popup()).not.toBeNull();
+    press(document.body);
+    expect(popup()).toBeNull();
+
+    await openWordPopup();
+    shadow().querySelector<HTMLDivElement>('.row')!.click();
+    expect(popup()).toBeNull();
+    expect(onSeek).toHaveBeenCalledTimes(1);
+
+    await openWordPopup();
+    shadow().querySelector<HTMLButtonElement>('.header .x')!.click();
+    expect(popup()).toBeNull();
+  });
+
+  it('パネル内にいる間にポップアップが閉じても（Esc）再開は通知しない', async () => {
     const onHoverEnd = vi.fn();
     panel = createTranscriptPanel({
       onSeek: () => {},
@@ -1833,7 +1859,7 @@ describe('createTranscriptPanel — 履歴パネルのホバーで一時停止�
 
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     expect(popup()).toBeNull();
-    expect(onHoverEnd).not.toHaveBeenCalled();
+    expect(onHoverEnd).not.toHaveBeenCalledWith({ resume: true });
   });
 
   it('clear() でポップアップが閉じたときは再開しない（resume:false）', async () => {
@@ -1851,8 +1877,8 @@ describe('createTranscriptPanel — 履歴パネルのホバーで一時停止�
     popup()!.dispatchEvent(new Event('mouseenter'));
 
     panel.clear();
-    expect(onHoverEnd).toHaveBeenCalledTimes(1);
-    expect(onHoverEnd).toHaveBeenCalledWith({ resume: false });
+    expect(popup()).toBeNull();
+    expect(onHoverEnd).not.toHaveBeenCalledWith({ resume: true });
   });
 
   it('カーソルを乗せたまま ✕ でパネルを閉じてもホバー終了を通知する（止まったままにしない）', () => {

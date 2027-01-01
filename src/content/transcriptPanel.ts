@@ -96,8 +96,8 @@ export interface TranscriptPanelCallbacks {
   /** 履歴パネルにカーソルが入った（一時停止用。字幕ホバーと同じ通知）。 */
   onHoverStart?: () => void;
   /**
-   * 履歴パネルのホバーが終わった（パネルからも単語ポップアップからも外れた）。
-   * resume=false は履歴の全消去でポップアップを閉じたときで、再開はしない。
+   * 履歴パネルのホバーが終わった。resume=true はパネルから外れたとき。
+   * resume=false は単語をクリックしたとき（以後はユーザーが再生を押すまで止めておく）などで、再開はしない。
    */
   onHoverEnd?: (opts: { resume: boolean }) => void;
   /** パネルが開いた／閉じたとき（Close・☰・toggleOpen のどれでも）。字幕下の開閉ボタンの点灯用。 */
@@ -125,6 +125,8 @@ export interface TranscriptPanel {
   clear(keep?: (entry: TranscriptEntry) => boolean): void;
   /** 開いて表示中のパネル（カード）のビューポート座標。閉じている・非表示なら null。字幕のポップアップを被せないため。 */
   occupiedRect(): DOMRect | null;
+  /** 単語ポップアップを閉じる（動画が再生されたときに呼ぶ）。開いていなければ何もしない。 */
+  closeWordPopup(): void;
   /** 自動更新の切り替えを待たせる必要があるか（質問欄を使っている・解説を開いている・リストにカーソルを乗せている）。 */
   pageUse(): PageUse;
   destroy(): void;
@@ -494,8 +496,8 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
   panel.className = 'panel';
   // --- 履歴パネルのホバーで一時停止（字幕ホバーと同じ通知）---
   // 再生中は履歴が自動で流れて読みにくく、止まったカーソルの下を行が通り過ぎもするので、
-  // パネルに乗せている間は止める。単語ポップアップはパネルの外（左側）に開くため、
-  // 開いている間はパネルを出てもホバー継続とし、ポップアップが閉じた時点で終了を通知する。
+  // パネルに乗せている間は止める。単語をクリックしたら、カーソルが外れても再開せず、
+  // ユーザーが再生を押すまで止めておく（単語のクリックで停止の記録を消す）。
   // カード直下のジャンプボタンへ移る間に再生が始まらないよう、両方を含む外枠で判定する。
   let inPanel = false;
   // 行の質問欄に入力中か。カーソルが外れても、書いている間は一時停止を続ける。
@@ -604,7 +606,10 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
   const setVisible = (visible: boolean): void => {
     panelHost.style.display = visible ? '' : 'none';
     reopen.style.display = visible ? 'none' : '';
-    if (!visible) leavePanel();
+    if (!visible) {
+      hideHoverPopup();
+      leavePanel();
+    }
     syncTopOffset();
     updateJumpButton();
     if (!visible) clampReopen();
@@ -770,12 +775,11 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
   // 上段＝単語の意味（onExplainWord）、下段＝その単語を含む字幕一文の意味（onExplain）。
   // 行の単語以外の場所に何ms乗せ続けたら、その行の和訳＋解説を出すか（通りがかりの表示を防ぐ）。
   const DWELL_MS = 1000;
-  const CLOSE_GRACE_MS = 200; // 離れてから閉じるまでの猶予
+  const CLOSE_GRACE_MS = 200; // 行を離れてから読み込みを止めるまでの猶予
   let hoverPopup: HTMLDivElement | null = null;
   let hoverRow: HTMLElement | null = null;
   // ポップアップが説明している単語の span（.popup-target でハイライトする）。
   let targetWord: HTMLElement | null = null;
-  let closeTimer: ReturnType<typeof setTimeout> | undefined;
   // 応答の競合ガード。開く/閉じる/別単語へ移るたびに増やし、古い応答を破棄する。
   let hoverSeq = 0;
   // 単語ごとに、開いた直後（スケルトン表示時）の高さで背を固定する。結果が届いても大きさは変えず、
@@ -787,25 +791,19 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
   // 質問のやり取りを始めたら true。答えを読めるよう、固定した背を画面の 6 割まで広げてよい。
   let hoverGrows = false;
   const ASK_MAX_HEIGHT_RATIO = 0.6;
-  /** 質問を書いている・やり取りが出ている間は、カーソルが外れても閉じず、別の単語にも切り替えない。 */
+  /** 質問を書いている・やり取りが出ている間は、別の単語に切り替えない。 */
   const isPinned = (): boolean => hoverAsk?.inUse() === true;
 
-  const clearClose = (): void => {
-    if (closeTimer) {
-      clearTimeout(closeTimer);
-      closeTimer = undefined;
-    }
-  };
   const setTargetWord = (el: HTMLElement | null): void => {
     if (targetWord === el) return;
     targetWord?.classList.remove('popup-target');
     el?.classList.add('popup-target');
     targetWord = el;
   };
-  const hideHoverPopup = (resume = true): void => {
+  /** ポップアップを閉じる。動画の再開はしない（再生はユーザーに委ねる）。 */
+  const hideHoverPopup = (): void => {
     hoverRow = null;
     setTargetWord(null);
-    clearClose();
     hoverSeq++; // 進行中の応答を無効化
     if (hoverPopup) {
       if (hoverPopup.contains(shadow.activeElement)) asking = false;
@@ -815,14 +813,8 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
       hoverAsk = null;
       hoverGrows = false;
       host.style.zIndex = String(HOST_Z_INDEX);
-      // パネルの外で開いていたポップアップが閉じたら、そこでホバー終了（一時停止の解除）。
-      if (!inPanel && !asking) cb.onHoverEnd?.({ resume });
+      if (!inPanel && !asking) cb.onHoverEnd?.({ resume: false });
     }
-  };
-  const scheduleClose = (): void => {
-    clearClose();
-    if (isPinned()) return;
-    closeTimer = setTimeout(hideHoverPopup, CLOSE_GRACE_MS);
   };
 
   const positionHoverPopup = (anchor: HTMLElement): void => {
@@ -1171,7 +1163,6 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
     if (!cb.onExplainWord && !cb.onExplain) return;
     const sentence = entry.english;
     const neighbors = neighborsOf(entry);
-    clearClose();
     hoverRow = row;
     setTargetWord(wordEl);
     const seq = ++hoverSeq;
@@ -1183,8 +1174,6 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
       for (const type of ['mousedown', 'pointerdown', 'click', 'dblclick', 'selectstart'] as const) {
         hoverPopup.addEventListener(type, (e) => e.stopPropagation());
       }
-      hoverPopup.addEventListener('mouseenter', clearClose);
-      hoverPopup.addEventListener('mouseleave', scheduleClose);
       hoverContent = document.createElement('div');
       hoverPopup.appendChild(hoverContent);
       shadow.appendChild(hoverPopup);
@@ -1297,10 +1286,14 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
     if (e.isComposing || e.keyCode === 229) return;
     if (e.key === 'Escape') hideHoverPopup();
   };
-  // 質問中のポップアップはカーソルが外れても残るので、外側を押したら閉じる。
-  // 動画のクリックで再生/停止が二重に切り替わらないよう、再開はユーザーに委ねる。
+  // ポップアップはカーソルが外れても残るので、パネルの外（動画など）を押したら閉じる。
+  // パネルの中では、別の単語・行のクリックがそれぞれ切り替え・場面の移動を行うので残す。
+  // 質問中は別の単語へ切り替えないので、パネルの中を押したときも閉じる。
   const onHoverMouseDown = (e: MouseEvent): void => {
-    if (hoverPopup && isPinned() && !e.composedPath().includes(hoverPopup)) hideHoverPopup(false);
+    if (!hoverPopup) return;
+    const path = e.composedPath();
+    if (path.includes(hoverPopup) || (path.includes(panelHost) && !isPinned())) return;
+    hideHoverPopup();
   };
 
   // --- 行の「単語以外の場所」へのホバーで、和訳＋解説を英文の下に差し込む ---
@@ -1467,12 +1460,14 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
     entry = { ...entry };
     const row = document.createElement('div');
     row.className = 'row';
-    row.addEventListener('click', () => cb.onSeek(entry.videoTime));
-    // 行から完全に出たら、行のドウェルを取り消してポップアップを閉じる（隣の行の単語へ移ったときは残す）。
+    row.addEventListener('click', () => {
+      hideHoverPopup(); // その場面から再生が始まるので閉じる
+      cb.onSeek(entry.videoTime);
+    });
+    // 行から完全に出たら、行のドウェルを取り消す。単語ポップアップは再生を押すまで残す。
     // 行を出たらエラー後の再要求を許可する（戻ってきてマウスを動かせば取り直す）。
     row.addEventListener('mouseleave', () => {
       clearRowDwell();
-      scheduleClose();
       const item = entriesById.get(entry.id);
       if (item) {
         item.rm.retryArmed = true;
@@ -1540,15 +1535,14 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
       const wspan = document.createElement('span');
       wspan.className = 'word';
       wspan.textContent = tok.text;
-      // 表示中のポップアップへカーソルを運ぶ途中で隣の行の単語を通っても、閉じないようにする。
-      wspan.addEventListener('mouseenter', clearClose);
       wspan.addEventListener('click', (e) => {
         if (!cb.onWordClick && !cb.onExplainWord && !cb.onExplain) return;
         // 行へ伝えると seekVideo が再生を再開してしまう。
         e.stopPropagation();
-        clearClose();
         // すでにこの単語を表示しているときは、取り直さずそのまま残す。
         if (!isPinned() && !(hoverPopup && targetWord === wspan)) openHoverPopup(row, wspan, tok.text, entry);
+        // ホバーで止めた記録を消し、カーソルが外れても再生を再開させない。
+        cb.onHoverEnd?.({ resume: false });
         cb.onWordClick?.();
       });
       en.appendChild(wspan);
@@ -1729,7 +1723,7 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
   // アクティブ行・追従状態を初期化し、開いていればホバーカードも閉じる。
   function clear(keep?: (entry: TranscriptEntry) => boolean): void {
     // 消える行を指したままのカードを残さない。作品の切り替え時なので一時停止は再開しない。
-    hideHoverPopup(false);
+    hideHoverPopup();
     clearRowDwell();
     const kept = keep ? rows.filter((r) => keep(r.entry)) : [];
     const keptIds = new Set(kept.map((r) => r.entry.id));
@@ -1784,7 +1778,7 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
     document.removeEventListener('mousedown', onHoverMouseDown, true);
     window.removeEventListener('resize', clampReopen);
     window.removeEventListener('resize', syncTopOffset);
-    hideHoverPopup(false);
+    hideHoverPopup();
     highlights?.delete('us-search-hit');
     highlights?.delete('us-search-current');
     host.remove();
@@ -1809,6 +1803,7 @@ export function createTranscriptPanel(cb: TranscriptPanelCallbacks): TranscriptP
     clear,
     setVisible: setPageVisible,
     toggleOpen: () => setVisible(!open),
+    closeWordPopup: () => hideHoverPopup(),
     pageUse: () => {
       const uses = [hoverAsk, ...[...entriesById.values()].map(({ rm }) => rm.ask)].map((box) => box?.use() ?? null);
       if (uses.includes('asking')) return 'asking';
