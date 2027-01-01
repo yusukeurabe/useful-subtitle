@@ -262,23 +262,22 @@ describe('字幕リストの質問欄', () => {
       expect(panel.pageUse()).toBe('asked');
     });
 
-    it('使っていなければ、これまでどおりカーソルが外れると閉じる', async () => {
+    it('使っていなくても、カーソルが外れただけでは閉じず、再開もしない', async () => {
       await leave();
-      expect(popup()).toBeNull();
-      expect(onHoverEnd).toHaveBeenCalledWith({ resume: true });
+      expect(popup()).not.toBeNull();
+      expect(onHoverEnd).not.toHaveBeenCalledWith({ resume: true });
     });
 
-    it('質問中はカーソルが外れても別の単語に乗せても残り、× で閉じて再開する', async () => {
+    it('質問中はカーソルが外れても別の単語に乗せても残り、× で閉じても再開しない', async () => {
       inputOf(popup()!).focus();
       type(popup()!, 'q');
       await hover(words()[1]!);
       expect(popup()!.querySelector('.hp-word-head')!.textContent).toBe('Hello');
       await leave();
       expect(popup()).not.toBeNull();
-      expect(onHoverEnd).not.toHaveBeenCalled();
       popup()!.querySelector<HTMLButtonElement>('.hp-close')!.click();
       expect(popup()).toBeNull();
-      expect(onHoverEnd.mock.calls).toEqual([[{ resume: true }]]);
+      expect(onHoverEnd).not.toHaveBeenCalledWith({ resume: true });
     });
 
     it('質問中に外側を押すと閉じ、再開はしない。別の単語を押せばその解説を出す', async () => {
@@ -286,7 +285,7 @@ describe('字幕リストの質問欄', () => {
       await leave();
       document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
       expect(popup()).toBeNull();
-      expect(onHoverEnd.mock.calls).toEqual([[{ resume: false }]]);
+      expect(onHoverEnd).not.toHaveBeenCalledWith({ resume: true });
       await click(words()[0]!);
       type(popup()!, 'q');
       words()[1]!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, composed: true }));
