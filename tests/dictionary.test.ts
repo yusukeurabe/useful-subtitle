@@ -590,3 +590,11 @@ describe('アクセント付きの語', () => {
     expect(isRelatedHeadword('déjà', 'deja-vu')).toBe(false);
   });
 });
+
+describe('extractCambridgeWordInfo の変化形', () => {
+  it('見出しの横の変化形を重複なしで返し、無ければ省く', () => {
+    const inf = (w: string) => `<span class="inf-group dinfg "><b class="inf dinf">${w}</b></span>`;
+    expect(extractCambridgeWordInfo(inf('going') + inf('went') + inf('Went')).inflections).toEqual(['going', 'went']);
+    expect(extractCambridgeWordInfo('<p>x</p>').inflections).toBeUndefined();
+  });
+});

@@ -38,6 +38,8 @@ export interface WordInfo {
    * このとき ipa・audioUrl は変化形のもの（予備APIにも無ければ null）。
    */
   base?: BaseWord;
+  /** Cambridge のページに載っている変化形（go → went・gone など。主に不規則変化・小文字）。無ければ省略。 */
+  inflections?: string[];
 }
 
 /** 原形の語と、その Cambridge の発音。 */
@@ -481,7 +483,9 @@ export function extractCambridgeWordInfo(html: string): WordInfo {
     const definitions = extractCambridgeDefinitions(html);
     const grammar = extractCambridgeGrammar(html);
     const extras = (info: WordInfo): WordInfo => {
-      const out = withDefinitions(withPos(info, pos), definitions);
+      const out = { ...withDefinitions(withPos(info, pos), definitions) };
+      const inflections = unique([...html.matchAll(INFLECTION)].map((m) => cleanDefinition(m[1])));
+      if (inflections.length > 0) out.inflections = inflections;
       return grammar.noun || grammar.verb ? { ...out, grammar } : out;
     };
     const us = extractSpanContents(html, US_SECTION);
@@ -496,6 +500,9 @@ export function extractCambridgeWordInfo(html: string): WordInfo {
     return { ipa: null, audioUrl: null };
   }
 }
+
+/** 見出しの横の変化形（go の「past tense went」など）。 */
+const INFLECTION = /<b\s+class="inf dinf"[^>]*>([\s\S]*?)<\/b>/gi;
 
 function spanOpening(classes: string[]): RegExp {
   const lookaheads = classes.map((name) => `(?=(?:[^"]*\\s)?${name}(?:\\s|"))`).join('');

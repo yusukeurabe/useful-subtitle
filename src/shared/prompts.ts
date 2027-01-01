@@ -13,6 +13,14 @@ export const PLACEHOLDER_RETRY_NOTE =
   '\n\n【重要】前回の応答は、日本語訳の欄に「該当なし」などと書いたため使えなかった。' +
   'すべての品詞行に実際の日本語の訳語を書き、文脈で使われている品詞の行を必ず含める。';
 
+/** 誤った原形を書いた応答（bodegas → body）を聞き直すとき、指示の末尾に足す注意。 */
+export function wrongBaseRetryNote(word: string, base: string): string {
+  return (
+    `\n\n【重要】前回の応答は、"${word}" の原形を "${base}" としたため使えなかった。"${base}" は "${word}" の原形ではない。` +
+    `"${word}" の綴りをよく見て、その語自身の意味と原形を書く。`
+  );
+}
+
 /** 「訳:」の行に和訳以外の文章が混ざった応答を聞き直すとき、指示の末尾に足す注意。 */
 export const COMMENTARY_RETRY_NOTE =
   '\n\n【重要】前回の応答は、「訳:」の行に和訳以外の文章（字幕のつながりの説明や「〜という意味になります」など）が' +
@@ -95,10 +103,11 @@ export function buildExplanationPrompt(
   dictionaryPos?: string[],
   definitionCandidates?: NumberedDefinition[],
   verbBase?: string,
+  dictionaryBase?: string,
 ): PromptParts {
   const label = LANGUAGE_LABEL[language];
   const prompt = isSingleWord(selection)
-    ? buildWordExplanationPrompt(selection, context, label, dictionaryPos, definitionCandidates, verbBase)
+    ? buildWordExplanationPrompt(selection, context, label, dictionaryPos, definitionCandidates, verbBase, dictionaryBase)
     : buildPhraseExplanationPrompt(selection, context, label);
   if (!hasNeighbors(neighbors)) return prompt;
   // 文やフレーズが字幕をまたいでいると、対象の字幕だけでは意味を取り違える
@@ -162,7 +171,7 @@ function verbBaseRule(selection: string, verbBase: string | undefined): string {
  * 変化形（went・children・bigger）なら原形を「原形: go」の行で返させる。拡張機能が原形の音声とリンクを出す。
  * left（左／leave の過去形）のように綴りだけでは決まらないので、文脈を読む AI に決めさせる。
  */
-function baseFormRule(selection: string, verbBase: string | undefined): string {
+function baseFormRule(selection: string, verbBase: string | undefined, dictionaryBase?: string): string {
   if (verbBase) {
     return (
       `"${selection}" が文脈で名詞の複数形なら、品詞行の書き方は変えずに、` +
@@ -173,6 +182,7 @@ function baseFormRule(selection: string, verbBase: string | undefined): string {
     `"${selection}" が文脈で、綴りの違う原形から変化した形（動詞の三人称単数現在・過去形・過去分詞・-ing 形、` +
     '名詞の複数形、形容詞・副詞の比較級・最上級）として使われているときは、' +
     '1行目に「原形: 」に続けて原形の1語だけを書く（went なら「原形: go」、children なら「原形: child」）。' +
+    (dictionaryBase ? `辞書では "${selection}" の原形は "${dictionaryBase}"。` : '') +
     '品詞行の書き方は変えない。' +
     '変化形でない別の語として使われているとき（「左」の left、「眼鏡」の glasses、news、形容詞の interesting）や、' +
     'teacher・quickly のような派生語では「原形:」の行を出さない。\n'
@@ -260,6 +270,7 @@ function buildWordExplanationPrompt(
   dictionaryPos?: string[],
   definitionCandidates?: NumberedDefinition[],
   verbBase?: string,
+  dictionaryBase?: string,
 ): PromptParts {
   return {
     system:
@@ -282,7 +293,7 @@ function buildWordExplanationPrompt(
       headwordRule(selection) +
       partOfSpeechRule(dictionaryPos, verbBase) +
       verbBaseRule(selection, verbBase) +
-      baseFormRule(selection, verbBase) +
+      baseFormRule(selection, verbBase, dictionaryBase) +
       definitionCandidatesRule(definitionCandidates) +
       '\n' +
       `【最後に必ず1行】「説明: ${label}で、文脈に沿った意味を簡潔に（2〜4文）」。` +
