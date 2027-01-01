@@ -184,20 +184,74 @@ describe('handleRequest', () => {
     expect(res).toEqual({ ok: true, text: 'Adj.: 汚れた\n説明: 形容詞。' });
   });
 
-  it.each([
-    ['went', '原形: go\nV[I]: 行く\n説明: 過去形。', '原形: go\nV[I]: 行く\n説明: 過去形。'],
-    ['children', '原形: Child\nN[C]: 子ども\n説明: 複数形。', '原形: child\nN[C]: 子ども\n説明: 複数形。'],
-    ['left', 'Adj.: 左の\n説明: 左。', 'Adj.: 左の\n説明: 左。'],
-    ['cut', '原形: cut\nV[T]: 切る\n説明: 過去形。', 'V[T]: 切る\n説明: 過去形。'],
-  ])('%s: AI が文脈から書いた原形の行を、引いた語と違うときだけ残す', async (selection, raw, text) => {
-    const getWordInfo = async () => ({ ipa: null, audioUrl: null, pos: ['noun', 'verb', 'adjective'] });
-    let system = '';
-    const res = await handleRequest(
-      { type: 'explainSelection', selection, context: 'x' },
-      deps({ getWordInfo, callAi: async (p: AnthropicParams) => ((system = p.system), raw) }),
-    );
-    expect(system).toContain('「原形: go」');
-    expect(res).toEqual({ ok: true, text });
+  describe('AI が書いた原形の行', () => {
+    const pages: Record<string, Partial<WordInfo>> = {
+      go: { definitions: [{ pos: 'verb', defs: ['to travel'] }], inflections: ['going', 'went', 'gone'] },
+      child: { definitions: [{ pos: 'noun', defs: ['a young person'] }], inflections: ['children'] },
+      body: { definitions: [{ pos: 'noun', defs: ['the physical structure'] }] },
+      bodegas: { pos: ['noun'], headword: 'bodega', base: { word: 'bodega', ipa: null, audioUrl: null } },
+    };
+    const getWordInfo = async (w: string): Promise<WordInfo> => ({
+      ipa: null, audioUrl: null, pos: ['noun', 'verb', 'adjective'], ...pages[w],
+    });
+    const run = async (selection: string, answers: string[], over: Partial<HandlerDeps> = {}) => {
+      const systems: string[] = [];
+      const setCached = vi.fn(async () => {});
+      const res = await handleRequest(
+        { type: 'explainSelection', selection, context: 'x' },
+        deps({ getWordInfo, setCached, callAi: async (p: AnthropicParams) => (systems.push(p.system), answers[systems.length - 1]), ...over }),
+      );
+      return { res, systems, setCached };
+    };
+
+    it.each([
+      ['went', '原形: go\nV[I]: 行く\n説明: 過去形。', '原形: go\nV[I]: 行く\n説明: 過去形。'],
+      ['children', '原形: Child\nN[C]: 子ども\n説明: 複数形。', '原形: child\nN[C]: 子ども\n説明: 複数形。'],
+      ['left', 'Adj.: 左の\n説明: 左。', 'Adj.: 左の\n説明: 左。'],
+      ['cut', '原形: cut\nV[T]: 切る\n説明: 過去形。', 'V[T]: 切る\n説明: 過去形。'],
+    ])('%s: 原形と確かめられた行だけを残し、聞き直さない', async (selection, raw, text) => {
+      const { res, systems } = await run(selection, [raw]);
+      expect(systems).toHaveLength(1);
+      expect(res).toEqual({ ok: true, text });
+    });
+
+    it('誤った原形（bodegas → body）は、辞書の原形を伝えたうえで聞き直す', async () => {
+      const good = '原形: bodega\nN[C]: 食料雑貨店\n説明: 複数形。';
+      const { res, systems } = await run('bodegas', ['原形: body\nN[C]: 体\n説明: body の複数形。', good]);
+      expect(systems[0]).toContain('"bodegas" の原形は "bodega"');
+      expect(systems[1]).toContain('"body" は "bodegas" の原形ではない');
+      expect(res).toEqual({ ok: true, text: good });
+    });
+
+    it('聞き直しても誤っていれば、原形の行だけ除く', async () => {
+      const bad = '原形: body\nN[C]: 食料雑貨店\n説明: 複数形。';
+      const { res, systems } = await run('bodegas', [bad, bad]);
+      expect(systems).toHaveLength(2);
+      expect(res).toEqual({ ok: true, text: 'N[C]: 食料雑貨店\n説明: 複数形。' });
+    });
+
+    it("短縮（don't）の原形の行は、聞き直さずに除く", async () => {
+      const { res, systems } = await run("don't", ['原形: go\nV[I]: しない\n説明: 短縮。']);
+      expect(systems).toHaveLength(1);
+      expect(res).toEqual({ ok: true, text: 'V[I]: しない\n説明: 短縮。' });
+    });
+
+    it('以前の版が保存した誤った原形の解説は使わずに聞き直し、正しいものはそのまま使う', async () => {
+      const good = '原形: bodega\nN[C]: 食料雑貨店\n説明: 複数形。';
+      const wrong = await run('bodegas', [good], { getCached: async () => '原形: body\nN[C]: 体\n説明: x。' });
+      expect(wrong.res).toEqual({ ok: true, text: good });
+      expect(wrong.setCached).toHaveBeenCalledWith(expect.anything(), good);
+      const kept = await run('went', [], { getCached: async () => '原形: go\nV[I]: 行く\n説明: x。' });
+      expect(kept.systems).toHaveLength(0);
+      expect(kept.res).toEqual({ ok: true, text: '原形: go\nV[I]: 行く\n説明: x。' });
+    });
+
+    it('原形のページを読めず確かめられないときは、行を出さず保存もしない', async () => {
+      const { res, systems, setCached } = await run('took', ['原形: take\nV[T]: 取る\n説明: 過去形。']);
+      expect(systems).toHaveLength(1);
+      expect(res).toEqual({ ok: true, text: 'V[T]: 取る\n説明: 過去形。' });
+      expect(setCached).not.toHaveBeenCalled();
+    });
   });
 
   it('引いた語に動詞がある・原形へ転送済み・活用形に見えない語では原形を引き直さない', async () => {

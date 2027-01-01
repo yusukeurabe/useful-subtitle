@@ -153,6 +153,7 @@ export function createWordInfoFetcher(
     if (cam.grammar) info.grammar = cam.grammar;
     if (cam.headword) info.headword = cam.headword;
     if (cam.base) info.base = cam.base;
+    if (cam.inflections) info.inflections = cam.inflections;
     return info;
   }
 
@@ -186,6 +187,7 @@ export function createWordInfoFetcher(
     if (info.grammar) result.grammar = info.grammar;
     if (info.headword) result.headword = info.headword;
     if (info.base) result.base = info.base;
+    if (info.inflections) result.inflections = info.inflections;
     return result;
   };
 }

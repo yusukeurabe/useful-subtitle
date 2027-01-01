@@ -6,6 +6,7 @@ import {
   buildAskPrompt,
   plainAnswer,
   PLACEHOLDER_RETRY_NOTE,
+  wrongBaseRetryNote,
 } from '../shared/prompts';
 import type { NativeParams, NativeContext } from './nativeClient';
 import { makeCacheKey } from './cache';
@@ -87,13 +88,17 @@ async function lookupVerbBase(
 }
 
 /**
- * AI が「原形:」の行に書いた語を、word の原形として使ってよいか。
- * went → go のような不規則な変化は綴りから確かめられないので、引いた語と違う1語なら受け入れる。
- * 辞書から原形の動詞（soil）が分かっている語は規則変化なので、それか規則変化の候補に限る。
+ * AI が「原形:」の行に書いた語が、本当に word の原形か。
+ * AI は bodegas の原形を body と書くことがあるので、そのまま信じない。規則変化は綴りで、
+ * 不規則変化（went → go）は、原形の Cambridge のページに変化形として載っているかで確かめる。
+ * そのページを読めなければ unknown（出さないが、次に開いたとき確かめ直せるよう保存もしない）。
  */
-function isAcceptableBase(word: string, base: string, verbBase: string | undefined): boolean {
-  if (!isSingleWord(base) || base === word) return false;
-  return !verbBase || base === verbBase || inflectionBaseCandidates(word).includes(base);
+async function checkBase(deps: HandlerDeps, word: string, base: string): Promise<'ok' | 'wrong' | 'unknown'> {
+  if (!isSingleWord(base) || base === word) return 'wrong';
+  if (inflectionBaseCandidates(word).includes(base)) return 'ok';
+  const info = await lookupDictionary(deps, base);
+  if (!info?.definitions) return 'unknown';
+  return info.inflections?.includes(word) ? 'ok' : 'wrong';
 }
 
 /** 原形の動詞の定義だけを、品詞に原形を添えて取り出す（"verb (soil)"）。 */
@@ -221,9 +226,18 @@ export async function handleRequest(
     }
 
     const key = makeCacheKey(req, settings.model, settings.explanationLanguage, settings.provider);
-    const cached = await deps.getCached(key);
+    let cached = await deps.getCached(key);
     ensureCurrent();
     const needsDictionary = req.type === 'explainSelection' && isSingleWord(req.selection);
+    const word = needsDictionary ? dictionaryHeadword(req.selection) : '';
+    // 以前の版は、誤った原形（bodegas → body）も確かめずに保存していた。その応答は使わずに聞き直す。
+    if (cached !== undefined && needsDictionary) {
+      const { text: rest, verbBase: base } = stripVerbBaseLine(cached);
+      const verdict = base && base !== word ? await checkBase(deps, word, base) : 'ok';
+      ensureCurrent();
+      if (verdict === 'wrong') cached = undefined;
+      else if (verdict === 'unknown') return { ok: true, text: rest };
+    }
     // 以前の版は、角括弧の無い番号（「苦境・窮地 | 3」）を定義の原文に直さずに保存していた。
     // その応答だけは辞書を引いて番号を原文に直す（AI には聞き直さない）。
     const needsRepair = cached !== undefined && needsDictionary && hasUnresolvedNumber(cached);
@@ -264,7 +278,7 @@ export async function handleRequest(
         ? buildTranslationPrompt(req.text, req)
         : req.type === 'explainSentence'
           ? buildSentenceMeaningPrompt(req.text, settings.explanationLanguage, req)
-          : buildExplanationPrompt(req.selection, req.context, settings.explanationLanguage, req, dictionary?.pos, candidates, verbBase?.word);
+          : buildExplanationPrompt(req.selection, req.context, settings.explanationLanguage, req, dictionary?.pos, candidates, verbBase?.word, dictionary?.base?.word);
 
     const params = { model: settings.model, system: prompt.system, user: prompt.user };
     let raw = await call(params);
@@ -293,16 +307,32 @@ export async function handleRequest(
       ensureCurrent();
       if (!lacksTranslation(retried)) raw = retried;
     }
+    // 誤った原形を書いた応答は、意味も取り違えている恐れがあるので1回だけ聞き直す。残った誤りは行ごと除く。
+    // 綴りが同じ原形（cut → cut）は誤りではなく、出す必要が無いだけなので聞き直さない。
+    const readBase = async (): Promise<{ base?: string; verdict: 'ok' | 'wrong' | 'unknown' }> => {
+      const base = needsDictionary ? stripVerbBaseLine(raw).verbBase : undefined;
+      if (!base || base === word) return { verdict: 'ok' };
+      const verdict = await checkBase(deps, word, base);
+      ensureCurrent();
+      return { base, verdict };
+    };
+    let checked = await readBase();
+    // don't・it's などの短縮は、変化形の決まりに当てはまらないだけで意味は合っているので、聞き直さず行だけ除く。
+    if (checked.base && checked.verdict === 'wrong' && !/['’]/.test(req.type === 'explainSelection' ? req.selection : '')) {
+      const retried = await call({ ...params, system: params.system + wrongBaseRetryNote(word, checked.base) });
+      ensureCurrent();
+      if (isWordExplanationFormatted(retried) && !hasPlaceholderGloss(retried)) {
+        raw = retried;
+        checked = await readBase();
+      }
+    }
     // 聞き直しても残った「該当なし」の行と、和訳に混ざった説明は表示のときに除かれる。次に開いたときに聞き直せるよう保存しない。
-    const incomplete = (needsDictionary && hasPlaceholderGloss(raw)) || hasCommentary(raw) || lacksTranslation(raw);
+    const incomplete = (needsDictionary && hasPlaceholderGloss(raw)) || hasCommentary(raw) || lacksTranslation(raw) || checked.verdict === 'unknown';
     // AI が選んだ定義の番号を Cambridge の原文に、名詞・動詞のコード（C/U・I/T）を Cambridge の
     // 文法コードに差し替えてから保存する（辞書に無ければそのまま）。
-    // 「原形: go」の行は、原形とみなせるときだけ先頭に整えて残す（content が原形の音声とリンク先に使う）。
-    const { text: body, verbBase: chosen } = stripVerbBaseLine(applyGrammarCodes(resolveDefinitionRefs(raw, candidates), grammar));
-    const text =
-      req.type === 'explainSelection' && chosen && isAcceptableBase(dictionaryHeadword(req.selection), chosen, verbBase?.word)
-        ? `${verbBaseLine(chosen)}\n${body}`
-        : body;
+    // 「原形: go」の行は、原形と確かめられたときだけ先頭に整えて残す（content が原形の音声とリンク先に使う）。
+    const { text: body } = stripVerbBaseLine(applyGrammarCodes(resolveDefinitionRefs(raw, candidates), grammar));
+    const text = checked.base && checked.verdict === 'ok' ? `${verbBaseLine(checked.base)}\n${body}` : body;
     // 1単語の解説で辞書が時間切れ・失敗（undefined）だったときは保存しない。一時的な遅さで
     // Cambridge の原文の無い応答が永続キャッシュに残り続けるのを防ぐ。Cambridge に載っていない
     // 単語は WordInfo が返る（undefined ではない）ので、従来どおり保存する。
