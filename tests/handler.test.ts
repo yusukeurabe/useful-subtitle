@@ -175,7 +175,7 @@ describe('handleRequest', () => {
   it('形容詞として書かれた応答や、渡していない原形の行は残さない', async () => {
     const getWordInfo = async (w: string) =>
       w === 'soil'
-        ? { ipa: null, audioUrl: null, pos: ['verb'] }
+        ? { ipa: null, audioUrl: null, pos: ['verb'], definitions: [{ pos: 'verb', defs: ['to make something dirty'] }] }
         : { ipa: null, audioUrl: null, pos: ['adjective'] };
     const res = await handleRequest(
       { type: 'explainSelection', selection: 'soiled', context: 'soiled clothes' },
@@ -189,6 +189,17 @@ describe('handleRequest', () => {
       go: { definitions: [{ pos: 'verb', defs: ['to travel'] }], inflections: ['going', 'went', 'gone'] },
       child: { definitions: [{ pos: 'noun', defs: ['a young person'] }], inflections: ['children'] },
       body: { definitions: [{ pos: 'noun', defs: ['the physical structure'] }] },
+      bodega: { definitions: [{ pos: 'noun', defs: ['a small shop'] }] },
+      hazing: { pos: ['noun'], definitions: [{ pos: 'noun', defs: ['the activity of playing tricks'] }] },
+      haz: { pos: ['verb'] },
+      haze: { pos: ['noun', 'verb'], definitions: [{ pos: 'verb', defs: ['to play tricks on someone'] }] },
+      scared: { pos: ['adjective'] },
+      scar: { pos: ['verb'], definitions: [{ pos: 'verb', defs: ['to leave a mark'] }], inflections: ['-rr-'] },
+      scare: { pos: ['verb'], definitions: [{ pos: 'verb', defs: ['to frighten'] }] },
+      caring: { pos: ['adjective'] },
+      car: { pos: ['noun'], definitions: [{ pos: 'noun', defs: ['a road vehicle'] }] },
+      care: { pos: ['verb'], definitions: [{ pos: 'verb', defs: ['to think something is important'] }] },
+      take: { cambridgeFailed: true },
       bodegas: { pos: ['noun'], headword: 'bodega', base: { word: 'bodega', ipa: null, audioUrl: null } },
     };
     const getWordInfo = async (w: string): Promise<WordInfo> => ({
@@ -221,6 +232,21 @@ describe('handleRequest', () => {
       expect(systems[0]).toContain('"bodegas" の原形は "bodega"');
       expect(systems[1]).toContain('"body" は "bodegas" の原形ではない');
       expect(res).toEqual({ ok: true, text: good });
+    });
+
+    it.each([
+      ['hazing', 'haz', 'haze'],
+      ['scared', 'scar', 'scare'],
+      ['caring', 'car', 'care'],
+    ])('%s の原形を %s と取り違えず、%s を AI に伝える', async (selection, wrong, right) => {
+      const good = `原形: ${right}\nV[T]: 訳\n説明: 変化形。`;
+      const { res, systems } = await run(selection, [good]);
+      expect(systems[0]).toContain(`動詞 "${right}" の活用形`);
+      expect(systems[0]).not.toContain(`動詞 "${wrong}"`);
+      expect(res).toEqual({ ok: true, text: good });
+      // 以前の版が保存した誤りは作り直す。
+      const again = await run(selection, [good], { getCached: async () => `原形: ${wrong}\nV[T]: 訳\n説明: x。` });
+      expect(again.res).toEqual({ ok: true, text: good });
     });
 
     it('聞き直しても誤っていれば、原形の行だけ除く', async () => {

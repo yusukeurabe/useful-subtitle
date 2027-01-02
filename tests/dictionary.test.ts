@@ -7,6 +7,8 @@ import {
   inflectionBaseCandidates,
   verbBaseCandidates,
   isInflectionBase,
+  breaksDoubling,
+  isAmbiguousStem,
   isSingleWord,
   cambridgeUrl,
   extractWordInfo,
@@ -596,5 +598,20 @@ describe('extractCambridgeWordInfo の変化形', () => {
     const inf = (w: string) => `<span class="inf-group dinfg "><b class="inf dinf">${w}</b></span>`;
     expect(extractCambridgeWordInfo(inf('going') + inf('went') + inf('Went')).inflections).toEqual(['going', 'went']);
     expect(extractCambridgeWordInfo('<p>x</p>').inflections).toBeUndefined();
+  });
+});
+
+describe('子音を重ねる語の見分け', () => {
+  it('重ねる語なのに重ねていない形は、別の語の変化形とみなす', () => {
+    expect(breaksDoubling('scared', 'scar', ['-rr-'])).toBe(true);
+    expect(breaksDoubling('scarred', 'scar', ['-rr-'])).toBe(false);
+    expect(breaksDoubling('traveled', 'travel', ['-ll-', '-l-'])).toBe(false);
+    expect(breaksDoubling('focused', 'focus', ['-s- or -ss-'])).toBe(false);
+    expect(breaksDoubling('visited', 'visit', undefined)).toBe(false);
+  });
+
+  it('e の脱落や重ねがありうる形だけを、綴りでは決めきれないとする', () => {
+    for (const [w, b] of [['hazing', 'haz'], ['scared', 'scar'], ['raging', 'rag']]) expect(isAmbiguousStem(w, b)).toBe(true);
+    for (const [w, b] of [['soiled', 'soil'], ['hazing', 'haze'], ['cats', 'cat']]) expect(isAmbiguousStem(w, b)).toBe(false);
   });
 });

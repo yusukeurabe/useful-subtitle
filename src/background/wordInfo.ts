@@ -8,6 +8,7 @@ import {
   isRelatedHeadword,
   isInflectionBase,
   cambridgePronouncedWord,
+  breaksDoubling,
   CAMBRIDGE_BASE,
   type WordInfo,
 } from '../shared/dictionary';
@@ -107,7 +108,10 @@ export function createWordInfoFetcher(
   ): Promise<Page | null> {
     for (const base of inflectionBaseCandidates(word).slice(0, MAX_BASE_RETRIES)) {
       const page = await fetchCambridge(base, onFail);
-      if (page && isRelatedHeadword(word, page.target) && accept(page.html)) return page;
+      if (!page || !isRelatedHeadword(word, page.target) || !accept(page.html)) continue;
+      // scared から引いた scar のように、綴りが近いだけの別の語は飛ばす。
+      if (breaksDoubling(word, page.target, extractCambridgeWordInfo(page.html).inflections)) continue;
+      return page;
     }
     return null;
   }
@@ -168,7 +172,7 @@ export function createWordInfoFetcher(
     let failed = false;
     const request = lookup(word, () => { failed = true; }).then((info) => {
       // 何も取れなかった結果や、Cambridge を読めなかったときの結果は、一時的な失敗の可能性があるので覚えない。
-      if (failed) return info;
+      if (failed) return { ...info, cambridgeFailed: true };
       if (info.ipa || info.audioUrl || info.pos || info.definitions) {
         if (cache.size >= CACHE_LIMIT) cache.delete(cache.keys().next().value as string);
         cache.set(word, info);
@@ -188,6 +192,7 @@ export function createWordInfoFetcher(
     if (info.headword) result.headword = info.headword;
     if (info.base) result.base = info.base;
     if (info.inflections) result.inflections = info.inflections;
+    if (info.cambridgeFailed) result.cambridgeFailed = true;
     return result;
   };
 }

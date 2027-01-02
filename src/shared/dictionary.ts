@@ -40,6 +40,8 @@ export interface WordInfo {
   base?: BaseWord;
   /** Cambridge のページに載っている変化形（go → went・gone など。主に不規則変化・小文字）。無ければ省略。 */
   inflections?: string[];
+  /** Cambridge を読めず、予備の辞書だけで作った結果なら true（語の有無を判断する根拠にしない）。 */
+  cambridgeFailed?: boolean;
 }
 
 /** 原形の語と、その Cambridge の発音。 */
@@ -177,6 +179,30 @@ export function inflectionBaseCandidates(word: string): string[] {
  */
 export function verbBaseCandidates(word: string): string[] {
   return /(?:s|ed|ing)$/.test(word.toLowerCase()) ? inflectionBaseCandidates(word) : [];
+}
+
+/** word が base に -ed・-ing・-er・-est をそのまま付けた形か（scared と scar）。 */
+function isPlainSuffixed(word: string, base: string): boolean {
+  return ['ed', 'ing', 'er', 'est'].some((suffix) => word === base + suffix);
+}
+
+/**
+ * base は語尾の前で子音を重ねる語なのに、word は重ねていない（＝word は別の語の変化形）か。
+ * scar のページには「-rr-」とあり scarred になるので、scared は scar ではなく scare の変化形と分かる。
+ * travel のように「-ll-」と「-l-」の両方が載る語は、重ねない形も認める。
+ */
+export function breaksDoubling(word: string, base: string, inflections: string[] | undefined): boolean {
+  if (!inflections || !isPlainSuffixed(word, base) || inflections.includes(word)) return false;
+  const marks = inflections.join(' ');
+  return /-([a-z])\1-/.test(marks) && !/-[a-z]-/.test(marks);
+}
+
+/**
+ * 綴りだけでは原形か決めきれない組か。hazing は haz にも haze にも見える。
+ * 重ねや e の脱落が起こりうる形（母音1つ＋子音、または c・g・s・u・v・z で終わる）だけを対象にする。
+ */
+export function isAmbiguousStem(word: string, base: string): boolean {
+  return isPlainSuffixed(word, base) && /(?:^|[^aeiou])[aeiouy][^aeiouwxy]$|[cgsuvz]$/.test(base);
 }
 
 /** 綴り違い（realise / realize、colour / color）。長さがほぼ同じで、末尾2文字以内の違いだけ。 */
