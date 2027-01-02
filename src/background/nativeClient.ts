@@ -38,7 +38,25 @@ const MESSAGES: Partial<Record<ErrorCode, string>> = {
   CANCELED: '設定・ページ・字幕の変更により処理を取り消しました。',
   UNKNOWN: 'Claude Code の応答を確認できませんでした。モデルの利用可否と接続設定を確認してください。',
 };
-const failure = (code: ErrorCode): AiError => new AiError(code, MESSAGES[code] ?? MESSAGES.UNKNOWN!);
+/** 接続プログラムが UNKNOWN に添える理由。理由を送らない以前の接続プログラムでは、上の文言のまま出す。 */
+const REASONS: Record<string, string> = {
+  REFUSAL: 'Claude がこの内容への回答を断りました。もう一度お試しください。',
+  TRUNCATED: 'Claude の回答が長すぎて途中で切れました。もう一度お試しください。',
+  EMPTY: 'Claude の回答が空でした。もう一度お試しください。',
+  TOO_LONG: 'Claude の回答が長すぎて表示できませんでした。もう一度お試しください。',
+  SERVER: 'Claude のサーバーが混雑しているか、障害が起きています。少し待ってからお試しください。',
+  MODEL: '選択したモデルを利用できません。設定画面のモデル名と、契約で使えるモデルか確認してください。',
+  OTHER: 'Claude Code が原因不明のエラーを返しました。もう一度お試しください。',
+};
+const failure = (code: ErrorCode, reason?: unknown, status?: unknown): AiError => {
+  const known = code === 'UNKNOWN' && typeof reason === 'string' && Object.hasOwn(REASONS, reason) ? REASONS[reason] : undefined;
+  const suffix = known && Number.isInteger(status) ? `（エラー番号 ${String(status)}）` : '';
+  return new AiError(code, known ? known + suffix : MESSAGES[code] ?? MESSAGES.UNKNOWN!);
+};
+/** 待っても自然には直らない失敗。続けて送らず、60秒はすべての要求を止める。 */
+const BLOCKING: ReadonlySet<ErrorCode> = new Set<ErrorCode>(['RATE_LIMIT', 'AUTH', 'NATIVE_SETUP']);
+/** それ以外の失敗がこの回数続いたら、字幕の自動翻訳だけを60秒止める（クリックした解説は止めない）。 */
+const MAX_TRANSIENT_FAILURES = 3;
 const LOGIN_FAILED = 'ログインできませんでした。もう一度お試しください。';
 const LOGIN_TIMEOUT_MS = 250_000;
 const REQUEST_TIMEOUT_MS = 55_000;
@@ -57,11 +75,20 @@ export function createNativeClient(connect = () => chrome.runtime.connectNative(
   let handover: ReturnType<typeof setTimeout> | undefined;
   let reconnectAfter = 0;
   let cooldownUntil = 0;
-  let cooldownCode: ErrorCode = 'RATE_LIMIT';
-  const coolDown = (code: ErrorCode): void => {
+  let cooldownError = failure('RATE_LIMIT');
+  let transientFailures = 0;
+  const coolDown = (error: AiError): void => {
+    // 一時的な失敗1回で、無関係な単語まで60秒エラーにしない。
+    if (!BLOCKING.has(error.code)) {
+      if (++transientFailures < MAX_TRANSIENT_FAILURES) return;
+      // すべてを止めている間は、翻訳だけの停止に弱めない。
+      if (isPaused('interactive')) return;
+    }
     cooldownUntil = Date.now() + 60_000;
-    cooldownCode = code;
+    cooldownError = error;
   };
+  const isPaused = (kind: NativeContext['kind']): boolean =>
+    Date.now() < cooldownUntil && (BLOCKING.has(cooldownError.code) || kind === 'translation');
   const interactive: Job[] = [];
   const translations = new Map<number | undefined, Job>();
 
@@ -86,7 +113,7 @@ export function createNativeClient(connect = () => chrome.runtime.connectNative(
     clearTimeout(handover);
     handover = undefined;
     // ログイン中の切断などはログインの失敗として扱い、利用停止（60 秒）は掛けない。
-    if (code !== 'CANCELED' && !isLogin(active)) coolDown(code);
+    if (code !== 'CANCELED' && !isLogin(active)) coolDown(failure(code));
     close();
     if (active) active.reject(failureFor(active, code));
     active = undefined;
@@ -125,7 +152,7 @@ export function createNativeClient(connect = () => chrome.runtime.connectNative(
         });
         current.onMessage.addListener((reply: unknown) => {
           if (port !== current || !active) return;
-          const value = reply as { id?: unknown; ok?: unknown; text?: unknown; code?: unknown } | null;
+          const value = reply as { id?: unknown; ok?: unknown; text?: unknown; code?: unknown; reason?: unknown; status?: unknown } | null;
           if (!value || typeof value !== 'object' || value.id !== active.id || typeof value.ok !== 'boolean'
             || (value.ok && (typeof value.text !== 'string' || !value.text.trim() || value.text.length > 100_000))
             || (!value.ok && (typeof value.code !== 'string' || !Object.hasOwn(MESSAGES, value.code)))) {
@@ -137,15 +164,19 @@ export function createNativeClient(connect = () => chrome.runtime.connectNative(
           const done = active;
           active = undefined;
           if (value.ok) {
+            transientFailures = 0;
+            if (!BLOCKING.has(cooldownError.code)) cooldownUntil = 0;
             if (done.context.retry || isLogin(done)) cooldownUntil = 0;
             done.resolve(value.text as string);
           }
           else if (isLogin(done)) done.reject(new AiError('AUTH', LOGIN_FAILED));
           else {
             const code = value.code as ErrorCode;
-            coolDown(code);
-            clearPending(code, true);
-            done.reject(failure(code));
+            const error = failure(code, value.reason, value.status);
+            coolDown(error);
+            // 一時的な失敗は、その要求だけの失敗にする。待機中の要求は続ける。
+            if (BLOCKING.has(code)) clearPending(code, true);
+            done.reject(error);
           }
           pump();
         });
@@ -184,7 +215,7 @@ export function createNativeClient(connect = () => chrome.runtime.connectNative(
   };
   const request = (params: NativeParams, context: NativeContext): Promise<string> => {
     if (context.signal?.aborted) return Promise.reject(failure('CANCELED'));
-    if (Date.now() < cooldownUntil && !context.retry) return Promise.reject(failure(cooldownCode));
+    if (isPaused(context.kind) && !context.retry) return Promise.reject(cooldownError);
     const key = JSON.stringify([context.tabId, context.kind, params.model, params.system, params.user, params.maxTokens]);
     const same = [active, ...interactive, ...translations.values()].find(job => job?.key === key);
     if (same) {

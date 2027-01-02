@@ -223,7 +223,7 @@ describe('native scheduler', () => {
   });
 });
 
-it.each(['AUTH', 'NATIVE_SETUP', 'NETWORK', 'UNKNOWN'])('prevents caption retry spam after %s and allows an explicit test', async code => {
+it.each(['AUTH', 'NATIVE_SETUP'])('prevents caption retry spam after %s and allows an explicit test', async code => {
   const h = harness(); const a = h.send();
   h.ports[0]!.reply({ id: '1', ok: false, code });
   await expect(a).rejects.toMatchObject({ code });
@@ -232,6 +232,44 @@ it.each(['AUTH', 'NATIVE_SETUP', 'NETWORK', 'UNKNOWN'])('prevents caption retry 
   const ping = h.send('ping', 0, 'interactive', true); h.finish(); await ping;
   const recovered = h.send('recovered'); h.finish(); await recovered;
   h.client.reset();
+});
+
+describe('一時的な失敗', () => {
+  const fail = (h: ReturnType<typeof harness>, extra: object = {}) => {
+    const port = h.ports.at(-1)!;
+    port.reply({ id: port.postMessage.mock.lastCall![0].id, ok: false, code: 'UNKNOWN', ...extra });
+  };
+  it.each(['NETWORK', 'UNKNOWN', 'BUSY'])('%s の1回の失敗では、待機中と次の要求を止めない', async code => {
+    const h = harness();
+    const a = h.send('bi-racial', 1, 'interactive'); const b = h.send('proud', 1, 'interactive');
+    fail(h, { code });
+    await expect(a).rejects.toMatchObject({ code });
+    h.finish('誇り'); expect(await b).toBe('誇り');
+    const c = h.send('next', 1, 'interactive'); h.finish(); expect(await c).toBe('ok');
+    h.client.reset();
+  });
+  it('3回続けて失敗したら自動翻訳だけを止め、クリックは送る。成功したら再開する', async () => {
+    const h = harness();
+    for (let i = 0; i < 3; i++) { const p = h.send(`c${i}`); fail(h, { reason: 'SERVER', status: 529 }); await expect(p).rejects.toMatchObject({ code: 'UNKNOWN' }); }
+    await expect(h.send('caption')).rejects.toMatchObject({ message: expect.stringContaining('混雑') });
+    expect(h.ports[0]!.postMessage).toHaveBeenCalledTimes(3);
+    const click = h.send('word', 1, 'interactive'); h.finish(); expect(await click).toBe('ok');
+    const caption = h.send('caption2'); h.finish(); expect(await caption).toBe('ok');
+    h.client.reset();
+  });
+  it('理由を文言に出し、知らない理由や古い接続プログラムでは従来の文言にする', async () => {
+    for (const [extra, message] of [
+      [{ reason: 'REFUSAL' }, '断りました'],
+      [{ reason: 'TRUNCATED' }, '途中で切れました'],
+      [{ reason: 'SERVER', status: 500 }, 'エラー番号 500'],
+      [{ reason: 'toString' }, '応答を確認できません'],
+      [{}, '応答を確認できません'],
+    ] as const) {
+      const h = harness(); const a = h.send('w', 1, 'interactive'); fail(h, extra);
+      await expect(a).rejects.toMatchObject({ code: 'UNKNOWN', message: expect.stringContaining(message) });
+      h.client.reset();
+    }
+  });
 });
 
 it('prevents reconnect spam when the host is unavailable', async () => {

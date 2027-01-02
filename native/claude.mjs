@@ -14,7 +14,11 @@ const MESSAGES = {
   BUSY: 'Claude が別のリクエストを処理しています。少し待ってからお試しください。',
   UNKNOWN: 'Claude の応答を取得できませんでした。選択したモデルが契約で利用可能か確認してください。',
 };
-export function failure(id, code) { return { id, ok: false, code, error: MESSAGES[code] }; }
+/** detail の reason（分類名）と status（HTTP の番号）だけを添える。CLI の生の文言は拡張に渡さない。 */
+export function failure(id, code, detail = {}) {
+  const { reason, status } = detail;
+  return { id, ok: false, code, error: MESSAGES[code], ...(reason ? { reason } : {}), ...(status ? { status } : {}) };
+}
 export function isolatedEnv(source) {
   const allowed = ['HOME', 'USER', 'LOGNAME', 'PATH', 'TMPDIR', 'LANG', 'LC_ALL', 'LC_CTYPE', 'LC_MESSAGES'];
   return Object.fromEntries(allowed.filter(key => typeof source[key] === 'string').map(key => [key, source[key]]));
@@ -75,11 +79,39 @@ function execute(file, args, input, options, timeoutMs) {
     if (options.signal?.aborted) abort();
   });
 }
-function classify(text) {
-  if (/rate.?limit|usage.?limit|overloaded|429/i.test(text)) return 'RATE_LIMIT';
-  if (/unauthorized|authentication|not logged in|401/i.test(text)) return 'AUTH';
-  if (/network|connection|timed?.?out|ECONN|ENOTFOUND|EAI_AGAIN|\bDNS\b|(?:can't reach|cannot reach|unreachable).*API server|fetch failed/i.test(text)) return 'NETWORK';
-  return 'UNKNOWN';
+/**
+ * エラーの文言から失敗の種類を決める。数字は「API Error: 429」のような番号だけを見る。
+ * 以前は応答の JSON 全体から 401・429 を探していて、無関係な ID の数字で誤判定していた。
+ */
+function classify(text, knownStatus) {
+  const status = Number.isInteger(knownStatus) ? knownStatus : Number(/\b(?:API Error|status(?: code)?|HTTP|Repeated)\D{0,3}([45]\d\d)\b/i.exec(text)?.[1]) || undefined;
+  const detail = reason => ({ code: 'UNKNOWN', reason, status });
+  // 混雑（529）は契約の利用上限とは別。時間をおけば直るので、上限として扱わない。
+  if (status === 529 || /overloaded/i.test(text)) return detail('SERVER');
+  if (status === 429 || /rate.?limit|usage.?limit|hit your .{0,20}limit|limit reached/i.test(text)) return { code: 'RATE_LIMIT' };
+  if (status === 401 || /unauthorized|authentication|not logged in/i.test(text)) return { code: 'AUTH' };
+  if (status >= 500 || /internal server error/i.test(text)) return detail('SERVER');
+  if (/output token (?:maximum|limit)/i.test(text)) return detail('TRUNCATED');
+  if (/usage policy|unable to respond to this request/i.test(text)) return detail('REFUSAL');
+  if (/selected model|model.{0,80}(?:not exist|not found|not available|access)/i.test(text)) return detail('MODEL');
+  if (isNetworkError(text)) return { code: 'NETWORK' };
+  return detail('OTHER');
+}
+function isNetworkError(text) {
+  return /network|connection|timed?.?out|ECONN|ENOTFOUND|EAI_AGAIN|\bDNS\b|(?:can't reach|cannot reach|unreachable).*API server|fetch failed/i.test(text);
+}
+/** 推論の応答が使えない理由。使えるなら null。答えの本文は分類に使わない（network の解説を通信エラーとしない）。 */
+function resultProblem(result, { exitCode, stderr }) {
+  if (result?.type !== 'result') return { code: 'UNKNOWN', reason: 'OTHER' };
+  if (result.stop_reason === 'refusal') return { code: 'UNKNOWN', reason: 'REFUSAL' };
+  if (result.stop_reason === 'max_tokens') return { code: 'UNKNOWN', reason: 'TRUNCATED' };
+  if (exitCode !== 0 || result.subtype !== 'success' || result.is_error !== false) {
+    const message = [result.result, ...(Array.isArray(result.errors) ? result.errors : [])].filter(text => typeof text === 'string' && text.trim()).join(' ');
+    return classify(message || stderr, result.api_error_status);
+  }
+  if (typeof result.result !== 'string' || !result.result.trim()) return { code: 'UNKNOWN', reason: 'EMPTY' };
+  if (Buffer.byteLength(result.result, 'utf8') > TEXT_LIMIT) return { code: 'UNKNOWN', reason: 'TOO_LONG' };
+  return null;
 }
 export const LOGIN_TIMEOUT_MS = 225000; // ＋状態確認 15 秒 = 240 秒。拡張側 250 秒より先に終える。
 /** ログイン後の auth status 確認の持ち時間。ログインの締め切りとは別に取る（締め切り間際の許可を失敗扱いにしない）。 */
@@ -119,10 +151,9 @@ export async function runClaude(request, options = {}) {
     if (!(await isSubscribed(invoke))) return failure(id, 'AUTH');
     const response = await invoke(['-p', ...isolation, '--no-session-persistence', '--output-format', 'json', '--max-turns', '1', '--effort', 'low', '--model', request.model, '--system-prompt', request.system], request.user);
     let result;
-    try { result = JSON.parse(response.stdout); } catch { return failure(id, classify(response.stderr)); }
-    if (response.exitCode !== 0 || result.type !== 'result' || result.subtype !== 'success' || result.is_error !== false || ['refusal', 'max_tokens'].includes(result.stop_reason) || typeof result.result !== 'string' || !result.result.trim() || Buffer.byteLength(result.result, 'utf8') > TEXT_LIMIT) {
-      return failure(id, classify(`${response.stderr} ${JSON.stringify(result)}`));
-    }
+    try { result = JSON.parse(response.stdout); } catch { const problem = classify(response.stderr); return failure(id, problem.code, problem); }
+    const problem = resultProblem(result, response);
+    if (problem) return failure(id, problem.code, problem);
     return { id, ok: true, text: result.result };
   } catch (error) { return failure(id, MESSAGES[error?.code] ? error.code : 'UNKNOWN'); }
 }
