@@ -71,6 +71,28 @@ test('CLI API reachability errors are classified as NETWORK', async () => {
     assert.ok(!result.error.includes(message));
   }
 });
+test('失敗の理由を分類し、無関係な ID の数字では誤判定しない', async () => {
+  const noise = { session_id: 'a401b429-0000-4291-8401-000000000529', duration_ms: 429 };
+  for (const [result, code, reason, status] of [
+    ["API Error: Can't reach the API server (ENOTFOUND)", 'NETWORK'],
+    ['API Error: 429 {"type":"error","request_id":"req_401"}', 'RATE_LIMIT'],
+    ["You've hit your session limit · resets 3pm", 'RATE_LIMIT'],
+    ['API Error: 401 Invalid bearer token', 'AUTH'],
+    ['API Error: 529 Overloaded', 'UNKNOWN', 'SERVER', 529],
+    ['API Error: 500 Internal server error', 'UNKNOWN', 'SERVER', 500],
+    ["API Error: Claude's response exceeded the 1024 output token maximum.", 'UNKNOWN', 'TRUNCATED'],
+    ['API Error: Claude Code is unable to respond to this request, which appears to violate our Usage Policy', 'UNKNOWN', 'REFUSAL'],
+    ["There's an issue with the selected model (x). It may not exist or you may not have access to it.", 'UNKNOWN', 'MODEL'],
+    ['SECRET 401', 'UNKNOWN', 'OTHER'],
+  ]) {
+    const fake = fakeSpawn([auth, { ...success, ...noise, is_error: true, result }]);
+    const got = await runClaude(request, { ...options, spawn: fake.spawn });
+    assert.deepEqual([got.code, got.reason, got.status], [code, reason, status], result);
+    assert.ok(!JSON.stringify(got).includes('SECRET'));
+  }
+  const empty = fakeSpawn([auth, { ...success, result: ' ' }]);
+  assert.equal((await runClaude(request, { ...options, spawn: empty.spawn })).reason, 'EMPTY');
+});
 test('timeout and abort terminate child', async () => {
   const fake = fakeSpawn([null]);
   assert.equal((await runClaude(request, { ...options, spawn: fake.spawn, timeoutMs: 10 })).code, 'NETWORK');
@@ -99,10 +121,10 @@ test('rejects managed policy presence and enterprise subscription', async () => 
   assert.equal(enterprise.calls.length, 1);
 });
 test('refusal and token-truncated success results are rejected; absent metadata remains valid', async () => {
-  for (const stop_reason of ['refusal', 'max_tokens']) {
-    const fake = fakeSpawn([auth, { ...success, stop_reason }]);
+  for (const [stop_reason, reason] of [['refusal', 'REFUSAL'], ['max_tokens', 'TRUNCATED']]) {
+    const fake = fakeSpawn([auth, { ...success, stop_reason, result: 'network connection の解説' }]);
     const result = await runClaude(request, { ...options, spawn: fake.spawn });
-    assert.equal(result.ok, false); assert.equal(result.code, 'UNKNOWN');
+    assert.equal(result.ok, false); assert.equal(result.code, 'UNKNOWN'); assert.equal(result.reason, reason);
   }
   for (const result of [success, { ...success, stop_reason: 'end_turn' }]) {
     const fake = fakeSpawn([auth, result]);
