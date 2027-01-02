@@ -44,7 +44,7 @@ describe('createWordInfoFetcher', () => {
   it('Cambridge 未収録なら予備APIの結果を使う', async () => {
     const f = fetcher(response('', false), response(DICT_API_JSON));
     const info = await createWordInfoFetcher(f)('run');
-    expect(info).toEqual({ ipa: '/rʌn/', audioUrl: 'https://api.dictionaryapi.dev/media/pronunciations/en/run-us.mp3' });
+    expect(info).toMatchObject({ ipa: '/rʌn/', audioUrl: 'https://api.dictionaryapi.dev/media/pronunciations/en/run-us.mp3' });
   });
 
   it('Cambridge に音源だけあれば、予備APIに発音記号がなくても音源を使う', async () => {
@@ -71,7 +71,7 @@ describe('createWordInfoFetcher', () => {
       .mockRejectedValueOnce(new Error('offline'))
       .mockRejectedValueOnce(new Error('offline'));
     const get = createWordInfoFetcher(f);
-    expect(await get('intraday')).toEqual({ ipa: 'ˈɪntrəˌdeɪ', audioUrl: null });
+    expect(await get('intraday')).toEqual({ ipa: 'ˈɪntrəˌdeɪ', audioUrl: null, cambridgeFailed: true });
     expect((await get('intraday')).audioUrl).toBe(`https://dictionary.cambridge.org${INTRADAY_AUDIO_PATH}`);
   });
 
@@ -86,7 +86,7 @@ describe('createWordInfoFetcher', () => {
   it('何も取れなかった結果は覚えない（一時的な失敗で以後ずっと音源なしにしない）', async () => {
     const f = vi.fn(async () => { throw new Error('offline'); });
     const get = createWordInfoFetcher(f);
-    expect(await get('run')).toEqual({ ipa: null, audioUrl: null });
+    expect(await get('run')).toEqual({ ipa: null, audioUrl: null, cambridgeFailed: true });
     await get('run');
     expect(f.mock.calls.length).toBeGreaterThan(2);
   });

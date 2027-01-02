@@ -11,7 +11,7 @@ import {
 import type { NativeParams, NativeContext } from './nativeClient';
 import { makeCacheKey } from './cache';
 import { AiError, type AnthropicParams } from './aiClient';
-import { dictionaryHeadword, isSingleWord, inflectionBaseCandidates, verbBaseCandidates, type DefinitionGroup, type WordInfo } from '../shared/dictionary';
+import { breaksDoubling, dictionaryHeadword, isAmbiguousStem, isSingleWord, inflectionBaseCandidates, verbBaseCandidates, type DefinitionGroup, type WordInfo } from '../shared/dictionary';
 import { hasPlaceholderGloss, hasTranslationCommentary, parseExplanation, parseSentenceMeaning, stripVerbBaseLine, verbBaseLine } from '../shared/explanation';
 import { applyGrammarCodes, hasUnresolvedNumber, numberDefinitions, resolveDefinitionRefs } from '../shared/definitionRefs';
 import type {
@@ -82,23 +82,31 @@ async function lookupVerbBase(
   for (let i = 0; i < candidates.length; i++) {
     const info = found[i];
     const base = info?.headword ?? candidates[i];
-    if (info?.pos?.some(isVerbPos) && base !== word) return { word: base, info };
+    // 品詞だけで決めない。予備の辞書は haz を「have のくだけた綴り」の動詞とするため、hazing の原形を
+    // haze でなく haz と AI に伝えていた。Cambridge に動詞の定義がある語だけを原形とみなす。
+    if (base === word || !info?.definitions?.some((g) => isVerbPos(g.pos))) continue;
+    if (breaksDoubling(word, base, info.inflections)) continue;
+    return { word: base, info };
   }
   return undefined;
 }
 
 /**
  * AI が「原形:」の行に書いた語が、本当に word の原形か。
- * AI は bodegas の原形を body と書くことがあるので、そのまま信じない。規則変化は綴りで、
- * 不規則変化（went → go）は、原形の Cambridge のページに変化形として載っているかで確かめる。
- * そのページを読めなければ unknown（出さないが、次に開いたとき確かめ直せるよう保存もしない）。
+ * AI は bodegas の原形を body と書くことがあるので、そのまま信じない。原形の Cambridge のページがあり、
+ * 規則変化なら綴りが合うこと、不規則変化（went → go）なら変化形として載っていることを確かめる。
+ * Cambridge を読めなければ unknown（出さないが、次に開いたとき確かめ直せるよう保存もしない）。
  */
 async function checkBase(deps: HandlerDeps, word: string, base: string): Promise<'ok' | 'wrong' | 'unknown'> {
   if (!isSingleWord(base) || base === word) return 'wrong';
-  if (inflectionBaseCandidates(word).includes(base)) return 'ok';
   const info = await lookupDictionary(deps, base);
-  if (!info?.definitions) return 'unknown';
-  return info.inflections?.includes(word) ? 'ok' : 'wrong';
+  if (!info || info.cambridgeFailed) return 'unknown';
+  // haz のように予備の辞書にしか無い語は、原形として使わない。
+  if (!info.definitions) return 'wrong';
+  if (info.inflections?.includes(word)) return 'ok';
+  // -ed・-ing の原形は動詞に限る（caring の原形を car、rating の原形を rat としない）。
+  if (/(?:ed|ing)$/.test(word) && !info.definitions.some((g) => isVerbPos(g.pos))) return 'wrong';
+  return inflectionBaseCandidates(word).includes(base) && !breaksDoubling(word, base, info.inflections) ? 'ok' : 'wrong';
 }
 
 /** 原形の動詞の定義だけを、品詞に原形を添えて取り出す（"verb (soil)"）。 */
@@ -233,7 +241,9 @@ export async function handleRequest(
     // 以前の版は、誤った原形（bodegas → body）も確かめずに保存していた。その応答は使わずに聞き直す。
     if (cached !== undefined && needsDictionary) {
       const { text: rest, verbBase: base } = stripVerbBaseLine(cached);
-      const verdict = base && base !== word ? await checkBase(deps, word, base) : 'ok';
+      // 綴りで決まる原形は通信せずに使う。hazing → haz のように綴りでは決めきれない組と不規則変化だけ確かめる。
+      const settled = !base || base === word || (inflectionBaseCandidates(word).includes(base) && !isAmbiguousStem(word, base));
+      const verdict = settled ? 'ok' : await checkBase(deps, word, base);
       ensureCurrent();
       if (verdict === 'wrong') cached = undefined;
       else if (verdict === 'unknown') return { ok: true, text: rest };
